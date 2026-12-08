@@ -360,4 +360,3 @@ func installBundle(bins map[string]string, destDir string) ([]string, error) {
 	}
 	return installed, nil
 }
-

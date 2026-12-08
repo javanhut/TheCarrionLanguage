@@ -12,7 +12,7 @@ import (
 
 // Global file handle registry
 var (
-	fileHandles = make(map[int64]*os.File)
+	fileHandles       = make(map[int64]*os.File)
 	nextHandle  int64 = 1
 	handleMutex sync.RWMutex
 )
@@ -122,12 +122,12 @@ var FileBuiltins = map[string]*object.Builtin{
 			if len(args) < 1 || len(args) > 2 {
 				return &object.Error{Message: "fileOpen requires 1-2 arguments: path, [mode]"}
 			}
-			
+
 			pathStr, ok := extractStringFile(args[0])
 			if !ok {
 				return &object.Error{Message: "fileOpen: path must be a string"}
 			}
-			
+
 			mode := "r"
 			if len(args) == 2 {
 				modeStr, ok := extractStringFile(args[1])
@@ -136,10 +136,10 @@ var FileBuiltins = map[string]*object.Builtin{
 				}
 				mode = modeStr
 			}
-			
+
 			var file *os.File
 			var err error
-			
+
 			// Handle different modes with conditionals
 			switch mode {
 			case "r":
@@ -157,11 +157,11 @@ var FileBuiltins = map[string]*object.Builtin{
 			default:
 				return &object.Error{Message: "fileOpen: unsupported mode '" + mode + "'. Use r, w, a, r+, w+, a+"}
 			}
-			
+
 			if err != nil {
 				return &object.Error{Message: "failed to open file '" + pathStr + "': " + err.Error()}
 			}
-			
+
 			handleID := storeFileHandle(file)
 			return &object.Integer{Value: handleID}
 		},
@@ -325,17 +325,17 @@ var FileBuiltins = map[string]*object.Builtin{
 			if len(args) < 2 || len(args) > 3 {
 				return &object.Error{Message: "fileSeek requires 2-3 arguments: handleID, offset, [whence]"}
 			}
-			
+
 			handleID, ok := extractIntFile(args[0])
 			if !ok {
 				return &object.Error{Message: "fileSeek: handleID must be an integer"}
 			}
-			
+
 			offset, ok := extractIntFile(args[1])
 			if !ok {
 				return &object.Error{Message: "fileSeek: offset must be an integer"}
 			}
-			
+
 			whence := int(io.SeekStart) // Default to start
 			if len(args) == 3 {
 				whenceVal, ok := extractIntFile(args[2])
@@ -344,17 +344,17 @@ var FileBuiltins = map[string]*object.Builtin{
 				}
 				whence = int(whenceVal)
 			}
-			
+
 			file, exists := getFileHandle(handleID)
 			if !exists {
 				return &object.Error{Message: "fileSeek: invalid file handle"}
 			}
-			
+
 			newPos, err := file.Seek(offset, whence)
 			if err != nil {
 				return &object.Error{Message: "failed to seek in file: " + err.Error()}
 			}
-			
+
 			return &object.Integer{Value: newPos}
 		},
 	},
@@ -364,22 +364,22 @@ var FileBuiltins = map[string]*object.Builtin{
 			if len(args) != 1 {
 				return &object.Error{Message: "fileTell requires 1 argument: handleID"}
 			}
-			
+
 			handleID, ok := extractIntFile(args[0])
 			if !ok {
 				return &object.Error{Message: "fileTell: handleID must be an integer"}
 			}
-			
+
 			file, exists := getFileHandle(handleID)
 			if !exists {
 				return &object.Error{Message: "fileTell: invalid file handle"}
 			}
-			
+
 			pos, err := file.Seek(0, io.SeekCurrent)
 			if err != nil {
 				return &object.Error{Message: "failed to get file position: " + err.Error()}
 			}
-			
+
 			return &object.Integer{Value: pos}
 		},
 	},
@@ -389,22 +389,22 @@ var FileBuiltins = map[string]*object.Builtin{
 			if len(args) != 1 {
 				return &object.Error{Message: "fileFlush requires 1 argument: handleID"}
 			}
-			
+
 			handleID, ok := extractIntFile(args[0])
 			if !ok {
 				return &object.Error{Message: "fileFlush: handleID must be an integer"}
 			}
-			
+
 			file, exists := getFileHandle(handleID)
 			if !exists {
 				return &object.Error{Message: "fileFlush: invalid file handle"}
 			}
-			
+
 			err := file.Sync()
 			if err != nil {
 				return &object.Error{Message: "failed to flush file: " + err.Error()}
 			}
-			
+
 			return &object.None{}
 		},
 	},

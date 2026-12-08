@@ -2,6 +2,7 @@ package evaluator
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ var (
 	NONE                        = &object.None{Value: "None"}
 	TRUE                        = &object.Boolean{Value: true}
 	FALSE                       = &object.Boolean{Value: false}
-	importedFiles               = map[string]interface{}{}
+	importedFiles               = map[string]any{}
 	MAX_CALL_DEPTH              = 1000
 	CurrentContext *CallContext = nil
 )
@@ -52,7 +53,7 @@ var recursionDepths = make(map[*ast.BlockStatement]int)
 // CleanupGlobalState clears all global state maps to prevent memory leaks
 func CleanupGlobalState() {
 	// Clear imported files
-	importedFiles = make(map[string]interface{})
+	importedFiles = make(map[string]any)
 
 	// Clear call stack
 	for k := range callStack {
@@ -263,7 +264,7 @@ func newErrorWithTrace(
 	format string,
 	node ast.Node,
 	ctx *CallContext,
-	args ...interface{},
+	args ...any,
 ) object.Object {
 	pos := getSourcePosition(node)
 	message := fmt.Sprintf(format, args...)
@@ -353,7 +354,7 @@ func newCustomErrorWithTrace(
 	return err
 }
 
-func newError(format string, args ...interface{}) object.Object {
+func newError(format string, args ...any) object.Object {
 	msg := fmt.Sprintf(format, args...)
 	err := &object.Error{Message: msg}
 
@@ -1707,9 +1708,7 @@ func evalGrimoireDefinition(
 			return newErrorWithTrace("'%s' is not a grimoire", node, ctx, node.Inherits.Value)
 		}
 
-		for name, method := range parentGrimoire.Methods {
-			methods[name] = method
-		}
+		maps.Copy(methods, parentGrimoire.Methods)
 	}
 
 	for _, method := range node.Methods {
@@ -2003,7 +2002,7 @@ func nativeArrayMethod(instance *object.Instance, methodName string, args []obje
 	case "reverse":
 		n := len(arr.Elements)
 		result := make([]object.Object, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			result[i] = arr.Elements[n-1-i]
 		}
 		return wrapArrayInstance(instance.Grimoire, &object.Array{Elements: result}), true
@@ -5231,11 +5230,12 @@ func evalImportStatement(
 		program := p.ParseProgram()
 
 		if len(p.Errors()) > 0 {
-			errorDetails := fmt.Sprintf("parsing errors in imported file %s:\n", resolvedPath)
+			var errorDetails strings.Builder
+			errorDetails.WriteString(fmt.Sprintf("parsing errors in imported file %s:\n", resolvedPath))
 			for _, err := range p.Errors() {
-				errorDetails += fmt.Sprintf("- %s\n", err)
+				errorDetails.WriteString(fmt.Sprintf("- %s\n", err))
 			}
-			return newErrorWithTrace(errorDetails, node, ctx)
+			return newErrorWithTrace(errorDetails.String(), node, ctx)
 		}
 
 		importEnv = object.NewEnclosedEnvironment(env)
@@ -5244,7 +5244,7 @@ func evalImportStatement(
 			Node:              program,
 			Parent:            ctx,
 			env:               importEnv,
-			IsDirectExecution: false, // This is an import, not direct execution
+			IsDirectExecution: false,        // This is an import, not direct execution
 			SourceFile:        resolvedPath, // Track source file for nested relative imports
 		}
 

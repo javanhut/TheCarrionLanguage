@@ -19,12 +19,12 @@ type AssignStatement struct {
 func (as *AssignStatement) statementNode()       {}
 func (as *AssignStatement) TokenLiteral() string { return as.Token.Literal }
 func (as *AssignStatement) String() string {
-   // Use explicit operator or fall back to token literal
-   op := as.Operator
-   if op == "" {
-       op = as.Token.Literal
-   }
-   return fmt.Sprintf("%s %s %s", as.Name.String(), op, as.Value.String())
+	// Use explicit operator or fall back to token literal
+	op := as.Operator
+	if op == "" {
+		op = as.Token.Literal
+	}
+	return fmt.Sprintf("%s %s %s", as.Name.String(), op, as.Value.String())
 }
 
 type ReturnStatement struct {
@@ -170,17 +170,17 @@ func (p *Parameter) TokenLiteral() string { return "Parameter" }
 func (p *Parameter) String() string {
 	var out strings.Builder
 	out.WriteString(p.Name.String())
-	
+
 	if p.TypeHint != nil {
 		out.WriteString(": ")
 		out.WriteString(p.TypeHint.String())
 	}
-	
+
 	if p.DefaultValue != nil {
 		out.WriteString(" = ")
 		out.WriteString(p.DefaultValue.String())
 	}
-	
+
 	return out.String()
 }
 
@@ -208,12 +208,12 @@ func (fd *FunctionDefinition) String() string {
 	out.WriteString("(")
 	out.WriteString(strings.Join(params, ", "))
 	out.WriteString(")")
-	
+
 	if fd.ReturnType != nil {
 		out.WriteString(" -> ")
 		out.WriteString(fd.ReturnType.String())
 	}
-	
+
 	out.WriteString(":\n")
 	out.WriteString(fd.Body.String())
 
@@ -500,9 +500,9 @@ func (ds *DivergeStatement) String() string {
 }
 
 type ConvergeStatement struct {
-	Token   token.Token   // the 'converge' token
-	Names   []Expression  // optional names of goroutines to wait for
-	Timeout Expression    // optional timeout
+	Token   token.Token  // the 'converge' token
+	Names   []Expression // optional names of goroutines to wait for
+	Timeout Expression   // optional timeout
 }
 
 func (cs *ConvergeStatement) statementNode()       {}
@@ -575,13 +575,13 @@ func (gs *GlobalStatement) String() string {
 }
 
 type WithStatement struct {
-	Token      token.Token      // The 'autoclose' token
-	Expression Expression       // The expression that returns a resource
-	Variable   *Identifier      // The variable to bind the resource to
-	Body       *BlockStatement  // The body to execute
+	Token      token.Token     // The 'autoclose' token
+	Expression Expression      // The expression that returns a resource
+	Variable   *Identifier     // The variable to bind the resource to
+	Body       *BlockStatement // The body to execute
 }
 
-func (ws *WithStatement) statementNode()        {}
+func (ws *WithStatement) statementNode()       {}
 func (ws *WithStatement) TokenLiteral() string { return ws.Token.Literal }
 func (ws *WithStatement) String() string {
 	var out strings.Builder
@@ -604,16 +604,16 @@ func (us *UnpackStatement) statementNode()       {}
 func (us *UnpackStatement) TokenLiteral() string { return us.Token.Literal }
 func (us *UnpackStatement) String() string {
 	var out strings.Builder
-	
+
 	// Join variables with commas
 	vars := []string{}
 	for _, v := range us.Variables {
 		vars = append(vars, v.String())
 	}
-	
+
 	out.WriteString(strings.Join(vars, ", "))
 	out.WriteString(" <- ")
 	out.WriteString(us.Value.String())
-	
+
 	return out.String()
 }

@@ -38,7 +38,7 @@ func extractStringParser(obj object.Object) (string, bool) {
 }
 
 // convertToCarrionObject converts Go values to Carrion objects
-func convertToCarrionObject(data interface{}) object.Object {
+func convertToCarrionObject(data any) object.Object {
 	switch v := data.(type) {
 	case nil:
 		return &object.None{}
@@ -54,13 +54,13 @@ func convertToCarrionObject(data interface{}) object.Object {
 		return &object.Float{Value: float64(v)}
 	case string:
 		return &object.String{Value: v}
-	case []interface{}:
+	case []any:
 		elements := make([]object.Object, len(v))
 		for i, elem := range v {
 			elements[i] = convertToCarrionObject(elem)
 		}
 		return &object.Array{Elements: elements}
-	case map[string]interface{}:
+	case map[string]any:
 		result := &object.Hash{
 			Pairs: make(map[object.HashKey]object.HashPair),
 		}
@@ -72,7 +72,7 @@ func convertToCarrionObject(data interface{}) object.Object {
 			}
 		}
 		return result
-	case map[interface{}]interface{}:
+	case map[any]any:
 		// YAML sometimes returns this type
 		result := &object.Hash{
 			Pairs: make(map[object.HashKey]object.HashPair),
@@ -117,7 +117,7 @@ var ParserBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "jsonReadFile: failed to read file '" + pathStr + "': " + err.Error()}
 			}
 
-			var result interface{}
+			var result any
 			if err := json.Unmarshal(data, &result); err != nil {
 				return &object.Error{Message: "jsonReadFile: failed to parse JSON: " + err.Error()}
 			}
@@ -137,7 +137,7 @@ var ParserBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "jsonParse: argument must be a string"}
 			}
 
-			var result interface{}
+			var result any
 			if err := json.Unmarshal([]byte(jsonStr), &result); err != nil {
 				return &object.Error{Message: "jsonParse: failed to parse JSON: " + err.Error()}
 			}
@@ -163,7 +163,7 @@ var ParserBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "yamlReadFile: failed to read file '" + pathStr + "': " + err.Error()}
 			}
 
-			var result interface{}
+			var result any
 			if err := yaml.Unmarshal(data, &result); err != nil {
 				return &object.Error{Message: "yamlReadFile: failed to parse YAML: " + err.Error()}
 			}
@@ -183,7 +183,7 @@ var ParserBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "yamlParse: argument must be a string"}
 			}
 
-			var result interface{}
+			var result any
 			if err := yaml.Unmarshal([]byte(yamlStr), &result); err != nil {
 				return &object.Error{Message: "yamlParse: failed to parse YAML: " + err.Error()}
 			}
@@ -204,7 +204,7 @@ var ParserBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "tomlReadFile: path must be a string"}
 			}
 
-			var result map[string]interface{}
+			var result map[string]any
 			if _, err := toml.DecodeFile(pathStr, &result); err != nil {
 				return &object.Error{Message: "tomlReadFile: failed to parse TOML: " + err.Error()}
 			}
@@ -224,7 +224,7 @@ var ParserBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "tomlParse: argument must be a string"}
 			}
 
-			var result map[string]interface{}
+			var result map[string]any
 			if _, err := toml.Decode(tomlStr, &result); err != nil {
 				return &object.Error{Message: "tomlParse: failed to parse TOML: " + err.Error()}
 			}
@@ -352,8 +352,8 @@ func parseXMLToCarrion(data []byte) object.Object {
 	decoder := xml.NewDecoder(strings.NewReader(string(data)))
 
 	// Build a nested structure from XML
-	root := make(map[string]interface{})
-	var stack []map[string]interface{}
+	root := make(map[string]any)
+	var stack []map[string]any
 	var currentKey string
 
 	stack = append(stack, root)
@@ -366,11 +366,11 @@ func parseXMLToCarrion(data []byte) object.Object {
 
 		switch t := token.(type) {
 		case xml.StartElement:
-			newElement := make(map[string]interface{})
+			newElement := make(map[string]any)
 
 			// Add attributes
 			if len(t.Attr) > 0 {
-				attrs := make(map[string]interface{})
+				attrs := make(map[string]any)
 				for _, attr := range t.Attr {
 					attrs[attr.Name.Local] = attr.Value
 				}
@@ -383,10 +383,10 @@ func parseXMLToCarrion(data []byte) object.Object {
 			// Handle multiple elements with same name
 			if existing, exists := current[currentKey]; exists {
 				switch v := existing.(type) {
-				case []interface{}:
+				case []any:
 					current[currentKey] = append(v, newElement)
 				default:
-					current[currentKey] = []interface{}{v, newElement}
+					current[currentKey] = []any{v, newElement}
 				}
 			} else {
 				current[currentKey] = newElement
@@ -448,8 +448,8 @@ func parseProperties(data string) object.Object {
 		Pairs: make(map[object.HashKey]object.HashPair),
 	}
 
-	lines := strings.Split(data, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(data, "\n")
+	for line := range lines {
 		line = strings.TrimSpace(line)
 
 		// Skip empty lines and comments

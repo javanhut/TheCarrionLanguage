@@ -28,8 +28,8 @@ const versionFile = "src/version/version.go"
 // should apply whenever the version bumps. Exactly one verb (%s) is required
 // per replacement so we can substitute the parsed version string.
 type rule struct {
-	path     string
-	replace  []replacement
+	path    string
+	replace []replacement
 }
 
 type replacement struct {
@@ -93,7 +93,7 @@ func sync(root, version string, check bool) ([]string, error) {
 		}
 		orig := data
 		for _, rep := range r.replace {
-			repl := []byte(fmt.Sprintf(rep.format, version))
+			repl := fmt.Appendf(nil, rep.format, version)
 			data = rep.re.ReplaceAll(data, repl)
 		}
 		if !bytes.Equal(orig, data) {

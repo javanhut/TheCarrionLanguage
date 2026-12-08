@@ -9,27 +9,27 @@ import (
 // ExampleEnhancedErrorSystem demonstrates the enhanced error system
 func ExampleEnhancedErrorSystem() {
 	fmt.Println("=== Enhanced Error System Examples ===")
-	
+
 	// Example 1: Basic syntax error
 	fmt.Println("1. Syntax Error Example:")
 	syntaxError := createSyntaxErrorExample()
 	PrintEnhancedError(syntaxError)
-	
+
 	// Example 2: Type error with suggestions
 	fmt.Println("2. Type Error Example:")
 	typeError := createTypeErrorExample()
 	PrintEnhancedError(typeError)
-	
+
 	// Example 3: Runtime error with context
 	fmt.Println("3. Runtime Error Example:")
 	runtimeError := createRuntimeErrorExample()
 	PrintEnhancedError(runtimeError)
-	
+
 	// Example 4: Complex error with multiple labels and suggestions
 	fmt.Println("4. Complex Error Example:")
 	complexError := createComplexErrorExample()
 	PrintEnhancedError(complexError)
-	
+
 	// Example 5: Chained errors
 	fmt.Println("5. Chained Error Example:")
 	chainedError := createChainedErrorExample()
@@ -38,7 +38,7 @@ func ExampleEnhancedErrorSystem() {
 
 // createSyntaxErrorExample creates a syntax error example
 func createSyntaxErrorExample() *object.EnhancedError {
-	
+
 	span := object.ErrorSpan{
 		Start: object.SourcePosition{
 			Filename: "example.crl",
@@ -52,11 +52,11 @@ func createSyntaxErrorExample() *object.EnhancedError {
 		},
 		Source: "spell greet(name)",
 	}
-	
+
 	err := object.NewSyntaxError("expected COLON, got NEWLINE", span).
 		WithCode("E0001").
 		WithTitle("Missing Colon")
-	
+
 	err.AddSuggestion(
 		"Add missing colon",
 		"Function definitions require a colon (:) at the end",
@@ -66,19 +66,19 @@ func createSyntaxErrorExample() *object.EnhancedError {
 			Description: "Add ':' after the function signature",
 		},
 	)
-	
+
 	err.AddNote(
 		"In Carrion, all function definitions must end with a colon (:)",
 		object.ERROR_LEVEL_HELP,
 		nil,
 	)
-	
+
 	return err
 }
 
 // createTypeErrorExample creates a type error example
 func createTypeErrorExample() *object.EnhancedError {
-	
+
 	span := object.ErrorSpan{
 		Start: object.SourcePosition{
 			Filename: "example.crl",
@@ -92,11 +92,11 @@ func createTypeErrorExample() *object.EnhancedError {
 		},
 		Source: "result = x + y",
 	}
-	
+
 	err := object.NewTypeError("cannot add STRING and INTEGER", span).
 		WithCode("E0002").
 		WithTitle("Type Mismatch")
-	
+
 	// Add labels for the operands
 	err.AddLabel(
 		object.ErrorSpan{
@@ -115,7 +115,7 @@ func createTypeErrorExample() *object.EnhancedError {
 		"this is a STRING",
 		object.ERROR_LEVEL_NOTE,
 	)
-	
+
 	err.AddLabel(
 		object.ErrorSpan{
 			Start: object.SourcePosition{
@@ -133,7 +133,7 @@ func createTypeErrorExample() *object.EnhancedError {
 		"this is an INTEGER",
 		object.ERROR_LEVEL_NOTE,
 	)
-	
+
 	err.AddSuggestion(
 		"Convert types",
 		"Convert one operand to match the other's type",
@@ -144,16 +144,16 @@ func createTypeErrorExample() *object.EnhancedError {
 			Description: "Convert integer to string: x + str(y)",
 		},
 	)
-	
+
 	err.AddContext("left_operand", &object.String{Value: "hello"})
 	err.AddContext("right_operand", &object.Integer{Value: 42})
-	
+
 	return err
 }
 
 // createRuntimeErrorExample creates a runtime error example
 func createRuntimeErrorExample() *object.EnhancedError {
-	
+
 	span := object.ErrorSpan{
 		Start: object.SourcePosition{
 			Filename: "example.crl",
@@ -167,14 +167,14 @@ func createRuntimeErrorExample() *object.EnhancedError {
 		},
 		Source: "value = arr[index]",
 	}
-	
+
 	err := object.NewRuntimeError("index 5 out of bounds for array of length 3", span).
 		WithCode("E0003").
 		WithTitle("Index Out of Bounds")
-	
+
 	err.AddContext("array_length", &object.Integer{Value: 3})
 	err.AddContext("requested_index", &object.Integer{Value: 5})
-	
+
 	err.AddSuggestion(
 		"Check array bounds",
 		"Always verify that the index is within the array bounds",
@@ -185,26 +185,26 @@ func createRuntimeErrorExample() *object.EnhancedError {
 			Description: "Use safe access: arr.get(index) or arr.get(index, default_value)",
 		},
 	)
-	
+
 	err.AddNote(
 		"Array indices in Carrion start at 0 and go up to length - 1",
 		object.ERROR_LEVEL_HELP,
 		nil,
 	)
-	
+
 	// Add stack trace
 	err.AddStackEntry("main", object.SourcePosition{
 		Filename: "example.crl",
 		Line:     3,
 		Column:   9,
 	})
-	
+
 	return err
 }
 
 // createComplexErrorExample creates a complex error with multiple components
 func createComplexErrorExample() *object.EnhancedError {
-	
+
 	span := object.ErrorSpan{
 		Start: object.SourcePosition{
 			Filename: "example.crl",
@@ -218,11 +218,11 @@ func createComplexErrorExample() *object.EnhancedError {
 		},
 		Source: "value = calculate(-5, 0)",
 	}
-	
+
 	err := object.NewRuntimeError("ValueError: x must be positive", span).
 		WithCode("E0004").
 		WithTitle("Value Error")
-	
+
 	// Add multiple labels
 	err.AddLabel(
 		object.ErrorSpan{
@@ -241,7 +241,7 @@ func createComplexErrorExample() *object.EnhancedError {
 		"negative value not allowed",
 		object.ERROR_LEVEL_ERROR,
 	)
-	
+
 	err.AddLabel(
 		object.ErrorSpan{
 			Start: object.SourcePosition{
@@ -259,7 +259,7 @@ func createComplexErrorExample() *object.EnhancedError {
 		"division by zero would occur",
 		object.ERROR_LEVEL_WARNING,
 	)
-	
+
 	// Add multiple suggestions
 	err.AddSuggestion(
 		"Fix input validation",
@@ -271,7 +271,7 @@ func createComplexErrorExample() *object.EnhancedError {
 			Description: "Use a non-zero value for y: calculate(-5, 1)",
 		},
 	)
-	
+
 	err.AddSuggestion(
 		"Add error handling",
 		"Handle errors gracefully in your code",
@@ -279,7 +279,7 @@ func createComplexErrorExample() *object.EnhancedError {
 			Description: "Use attempt/ensnare blocks to handle exceptions",
 		},
 	)
-	
+
 	// Add stack trace
 	err.AddStackEntry("calculate", object.SourcePosition{
 		Filename: "example.crl",
@@ -291,18 +291,18 @@ func createComplexErrorExample() *object.EnhancedError {
 		Line:     7,
 		Column:   9,
 	})
-	
+
 	// Add context
 	err.AddContext("function_name", &object.String{Value: "calculate"})
 	err.AddContext("argument_x", &object.Integer{Value: -5})
 	err.AddContext("argument_y", &object.Integer{Value: 0})
-	
+
 	return err
 }
 
 // createChainedErrorExample creates a chained error example
 func createChainedErrorExample() *object.EnhancedError {
-	
+
 	// Create the primary error (division by zero)
 	primarySpan := object.ErrorSpan{
 		Start: object.SourcePosition{
@@ -317,14 +317,14 @@ func createChainedErrorExample() *object.EnhancedError {
 		},
 		Source: "return a / b",
 	}
-	
+
 	primaryErr := object.NewRuntimeError("division by zero", primarySpan).
 		WithCode("E0005").
 		WithTitle("Division by Zero")
-	
+
 	primaryErr.AddContext("dividend", &object.Integer{Value: 10})
 	primaryErr.AddContext("divisor", &object.Integer{Value: 0})
-	
+
 	// Create the secondary error (propagation)
 	secondarySpan := object.ErrorSpan{
 		Start: object.SourcePosition{
@@ -339,14 +339,14 @@ func createChainedErrorExample() *object.EnhancedError {
 		},
 		Source: "result = divide(data[0], data[1])",
 	}
-	
+
 	secondaryErr := object.NewRuntimeError("error in process_data function", secondarySpan).
 		WithCode("E0006").
 		WithTitle("Function Call Error")
-	
+
 	// Chain the errors
 	secondaryErr.WithCause(primaryErr)
-	
+
 	// Add stack trace
 	secondaryErr.AddStackEntry("divide", object.SourcePosition{
 		Filename: "example.crl",
@@ -363,7 +363,7 @@ func createChainedErrorExample() *object.EnhancedError {
 		Line:     9,
 		Column:   10,
 	})
-	
+
 	// Add suggestions
 	secondaryErr.AddSuggestion(
 		"Add input validation",
@@ -372,17 +372,17 @@ func createChainedErrorExample() *object.EnhancedError {
 			Description: "Add: if data[1] != 0: before calling divide",
 		},
 	)
-	
+
 	return secondaryErr
 }
 
 // DemonstrateErrorMigration shows how to migrate from old errors to enhanced errors
 func DemonstrateErrorMigration() {
 	fmt.Println("\n=== Error Migration Example ===")
-	
+
 	// Create an old-style error
 	oldError := &object.Error{Message: "identifier not found: x"}
-	
+
 	// Create a span for the upgrade
 	span := object.ErrorSpan{
 		Start: object.SourcePosition{
@@ -397,13 +397,13 @@ func DemonstrateErrorMigration() {
 		},
 		Source: "result = x + y",
 	}
-	
+
 	// Upgrade to enhanced error
 	enhanced := object.UpgradeToEnhancedError(oldError, span)
-	
+
 	// Add suggestions
 	enhanced = EnhanceErrorWithSuggestions(enhanced, "result = x + y")
-	
+
 	fmt.Println("Old error: ", oldError.Inspect())
 	fmt.Println("\nUpgraded to enhanced error:")
 	PrintEnhancedError(enhanced)
@@ -412,14 +412,14 @@ func DemonstrateErrorMigration() {
 // ShowErrorComparison compares old and new error output
 func ShowErrorComparison() {
 	fmt.Println("\n=== Error Output Comparison ===")
-	
+
 	// Old style error
 	fmt.Println("OLD STYLE ERROR:")
 	fmt.Println("ERROR: identifier not found: x")
 	fmt.Println("  at line 1, column 10")
-	
+
 	fmt.Println("\nNEW ENHANCED ERROR:")
-	
+
 	// Enhanced error
 	span := object.ErrorSpan{
 		Start: object.SourcePosition{
@@ -434,11 +434,11 @@ func ShowErrorComparison() {
 		},
 		Source: "result = x + y",
 	}
-	
+
 	enhanced := object.NewRuntimeError("identifier not found: x", span).
 		WithCode("E0007").
 		WithTitle("Undefined Variable")
-	
+
 	enhanced.AddSuggestion(
 		"Define the variable",
 		"Variables must be defined before use",
@@ -446,7 +446,7 @@ func ShowErrorComparison() {
 			Description: "Add: x = value",
 		},
 	)
-	
+
 	PrintEnhancedError(enhanced)
 }
 

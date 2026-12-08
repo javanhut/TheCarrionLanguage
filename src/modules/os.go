@@ -1,10 +1,10 @@
 package modules
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"time"
-	"fmt"
 
 	"github.com/javanhut/TheCarrionLanguage/src/object"
 )
@@ -343,7 +343,7 @@ var OSBuiltins = map[string]*object.Builtin{
 		},
 	},
 	"isDirectory": {
-		Fn: func (args ...object.Object) object.Object {
+		Fn: func(args ...object.Object) object.Object {
 			if len(args) != 1 {
 				return &object.Error{Message: "isDirectory requires 1 argument: string"}
 			}
@@ -353,7 +353,7 @@ var OSBuiltins = map[string]*object.Builtin{
 			}
 			fileInfo, err := os.Stat(strArg)
 			if err != nil {
-				return &object.Error{Message: "Error reading current file Information, Error: " + fmt.Sprintf("%v",err) }
+				return &object.Error{Message: "Error reading current file Information, Error: " + fmt.Sprintf("%v", err)}
 			}
 
 			if fileInfo.IsDir() {
@@ -364,7 +364,7 @@ var OSBuiltins = map[string]*object.Builtin{
 		},
 	},
 	"isFile": {
-		Fn: func (args ...object.Object) object.Object {
+		Fn: func(args ...object.Object) object.Object {
 			if len(args) != 1 {
 				return &object.Error{Message: "isFile requires 1 argument: string"}
 			}
@@ -374,19 +374,19 @@ var OSBuiltins = map[string]*object.Builtin{
 			}
 			fileInfo, err := os.Stat(strArg)
 			if err != nil {
-				return &object.Error{Message: "Error reading current file Information, Error: " + fmt.Sprintf("%v",err) }
+				return &object.Error{Message: "Error reading current file Information, Error: " + fmt.Sprintf("%v", err)}
 			}
 			mode := fileInfo.Mode()
-			if mode.IsRegular(){
+			if mode.IsRegular() {
 				return &object.String{Value: "True"}
-			} else {				
+			} else {
 				return &object.String{Value: "False"}
 			}
 		},
 	},
 
 	"isFileOrDir": {
-		Fn: func (args ...object.Object) object.Object {
+		Fn: func(args ...object.Object) object.Object {
 			if len(args) != 1 {
 				return &object.Error{Message: "isFile requires 1 argument: string"}
 			}
@@ -396,12 +396,12 @@ var OSBuiltins = map[string]*object.Builtin{
 			}
 			fileInfo, err := os.Stat(strArg)
 			if err != nil {
-				return &object.Error{Message: "Error reading current file Information, Error: " + fmt.Sprintf("%v", err) }
+				return &object.Error{Message: "Error reading current file Information, Error: " + fmt.Sprintf("%v", err)}
 			}
 			mode := fileInfo.Mode()
-			if mode.IsDir(){
+			if mode.IsDir() {
 				return &object.String{Value: "dir"}
-			} else if mode.IsRegular(){
+			} else if mode.IsRegular() {
 				return &object.String{Value: "file"}
 			}
 			return &object.String{Value: "other"}

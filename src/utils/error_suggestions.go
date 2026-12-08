@@ -38,7 +38,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Variables and functions must be defined before they can be used. In Carrion, use 'spell' for functions and simple assignment for variables.",
 	},
-	
+
 	// Type mismatch with STRING - suggest conversion
 	{
 		Pattern: regexp.MustCompile(`type mismatch:.*STRING.*(INTEGER|FLOAT)|type mismatch:.*(INTEGER|FLOAT).*STRING`),
@@ -122,7 +122,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Carrion has dynamic typing but operations require compatible types. Use conversion functions when needed.",
 	},
-	
+
 	// Wrong number of arguments
 	{
 		Pattern: regexp.MustCompile(`wrong number of arguments: want=(\d+), got=(\d+)`),
@@ -143,7 +143,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Function calls must match the number of parameters defined in the function signature.",
 	},
-	
+
 	// Division by zero
 	{
 		Pattern: regexp.MustCompile(`division by zero`),
@@ -164,7 +164,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Always validate that divisors are non-zero before performing division operations.",
 	},
-	
+
 	// Invalid assignment target
 	{
 		Pattern: regexp.MustCompile(`invalid assignment target`),
@@ -185,7 +185,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "In Carrion, you cannot assign to expressions like function calls or array indices directly.",
 	},
-	
+
 	// Index out of bounds (with valid range info)
 	{
 		Pattern: regexp.MustCompile(`index out of bounds: (-?\d+).*(?:length: (\d+)|is empty)`),
@@ -227,7 +227,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "An empty array, tuple, or string has no valid indices. Always check length before accessing.",
 	},
-	
+
 	// Parsing errors
 	{
 		Pattern: regexp.MustCompile(`expected next token to be (.+), got (.+)`),
@@ -248,7 +248,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Syntax errors occur when the code doesn't follow Carrion's grammar rules.",
 	},
-	
+
 	// Missing colon
 	{
 		Pattern: regexp.MustCompile(`expected.*COLON`),
@@ -266,7 +266,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Colons are required after control flow keywords and function/class definitions in Carrion.",
 	},
-	
+
 	// Indentation errors
 	{
 		Pattern: regexp.MustCompile(`expected.*INDENT`),
@@ -350,7 +350,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Modules must be available in the current directory or standard library path.",
 	},
-	
+
 	// Attribute errors
 	{
 		Pattern: regexp.MustCompile(`(.+) has no attribute (.+)`),
@@ -371,7 +371,7 @@ var ErrorPatterns = []ErrorPattern{
 		},
 		ContextHelp: "Objects only have attributes and methods that are defined for their type.",
 	},
-	
+
 	// Null/None errors
 	{
 		Pattern: regexp.MustCompile(`.*None.*has no.*`),
@@ -408,7 +408,7 @@ var LanguageSpecificSuggestions = map[string]object.ErrorSuggestion{
 			},
 		},
 	},
-	
+
 	"grim_syntax": {
 		Title:       "Class definition syntax",
 		Description: "Classes in Carrion are defined using the 'grim' keyword.",
@@ -421,7 +421,7 @@ var LanguageSpecificSuggestions = map[string]object.ErrorSuggestion{
 			},
 		},
 	},
-	
+
 	"array_operations": {
 		Title:       "Array operations",
 		Description: "Carrion arrays have special methods for manipulation.",
@@ -437,7 +437,7 @@ var LanguageSpecificSuggestions = map[string]object.ErrorSuggestion{
 			},
 		},
 	},
-	
+
 	"string_operations": {
 		Title:       "String operations",
 		Description: "Carrion strings support various manipulation methods.",
@@ -448,12 +448,12 @@ var LanguageSpecificSuggestions = map[string]object.ErrorSuggestion{
 			{
 				Description: "Use f\"Hello {name}\" for string interpolation",
 			},
-				{
+			{
 				Description: "Use string.find(substring) to search within strings",
 			},
 		},
 	},
-	
+
 	"control_flow": {
 		Title:       "Control flow",
 		Description: "Carrion uses 'otherwise' instead of 'elif' and specific loop keywords.",
@@ -469,7 +469,7 @@ var LanguageSpecificSuggestions = map[string]object.ErrorSuggestion{
 			},
 		},
 	},
-	
+
 	"error_handling": {
 		Title:       "Error handling",
 		Description: "Carrion uses 'attempt/ensnare/resolve' for error handling.",
@@ -498,22 +498,22 @@ func EnhanceErrorWithSuggestions(err *object.EnhancedError, sourceCode string) *
 				pattern.Suggestion.Description,
 				pattern.Suggestion.Fixes...,
 			)
-			
+
 			// Add context help as a note
 			if pattern.ContextHelp != "" {
 				err.AddNote(pattern.ContextHelp, object.ERROR_LEVEL_HELP, nil)
 			}
-			
+
 			// Add language-specific suggestions based on context
 			addLanguageSpecificSuggestions(err, sourceCode)
-			
+
 			return err
 		}
 	}
-	
+
 	// If no pattern matched, try to infer suggestions from context
 	addInferredSuggestions(err, sourceCode)
-	
+
 	return err
 }
 
@@ -524,17 +524,17 @@ func addLanguageSpecificSuggestions(err *object.EnhancedError, sourceCode string
 		suggestion := LanguageSpecificSuggestions["spell_syntax"]
 		err.AddSuggestion(suggestion.Title, suggestion.Description, suggestion.Fixes...)
 	}
-	
+
 	if strings.Contains(sourceCode, "class ") || strings.Contains(err.Message, "class") {
 		suggestion := LanguageSpecificSuggestions["grim_syntax"]
 		err.AddSuggestion(suggestion.Title, suggestion.Description, suggestion.Fixes...)
 	}
-	
+
 	if strings.Contains(sourceCode, "elif ") || strings.Contains(err.Message, "elif") {
 		suggestion := LanguageSpecificSuggestions["control_flow"]
 		err.AddSuggestion(suggestion.Title, suggestion.Description, suggestion.Fixes...)
 	}
-	
+
 	if strings.Contains(sourceCode, "try:") || strings.Contains(err.Message, "try") {
 		suggestion := LanguageSpecificSuggestions["error_handling"]
 		err.AddSuggestion(suggestion.Title, suggestion.Description, suggestion.Fixes...)
@@ -544,7 +544,7 @@ func addLanguageSpecificSuggestions(err *object.EnhancedError, sourceCode string
 // addInferredSuggestions adds suggestions based on error message analysis
 func addInferredSuggestions(err *object.EnhancedError, sourceCode string) {
 	message := strings.ToLower(err.Message)
-	
+
 	// Common typos and alternatives
 	if strings.Contains(message, "unexpected") && strings.Contains(message, "token") {
 		err.AddSuggestion(
@@ -555,7 +555,7 @@ func addInferredSuggestions(err *object.EnhancedError, sourceCode string) {
 			},
 		)
 	}
-	
+
 	// Memory and performance suggestions
 	if strings.Contains(message, "recursion") || strings.Contains(message, "stack") {
 		err.AddSuggestion(
@@ -569,7 +569,7 @@ func addInferredSuggestions(err *object.EnhancedError, sourceCode string) {
 			},
 		)
 	}
-	
+
 	// Generic programming advice
 	if err.Category == object.ERROR_CATEGORY_RUNTIME {
 		err.AddNote(
@@ -583,7 +583,7 @@ func addInferredSuggestions(err *object.EnhancedError, sourceCode string) {
 // GetCodeSuggestions returns suggestions for improving code quality
 func GetCodeSuggestions(errorType object.ErrorCategory, sourceCode string) []object.ErrorSuggestion {
 	var suggestions []object.ErrorSuggestion
-	
+
 	switch errorType {
 	case object.ERROR_CATEGORY_SYNTAX:
 		suggestions = append(suggestions, object.ErrorSuggestion{
@@ -595,7 +595,7 @@ func GetCodeSuggestions(errorType object.ErrorCategory, sourceCode string) []obj
 				{Description: "Use meaningful variable names"},
 			},
 		})
-		
+
 	case object.ERROR_CATEGORY_TYPE:
 		suggestions = append(suggestions, object.ErrorSuggestion{
 			Title:       "Type handling",
@@ -606,7 +606,7 @@ func GetCodeSuggestions(errorType object.ErrorCategory, sourceCode string) []obj
 				{Description: "Handle None values explicitly"},
 			},
 		})
-		
+
 	case object.ERROR_CATEGORY_RUNTIME:
 		suggestions = append(suggestions, object.ErrorSuggestion{
 			Title:       "Runtime safety",
@@ -618,35 +618,35 @@ func GetCodeSuggestions(errorType object.ErrorCategory, sourceCode string) []obj
 			},
 		})
 	}
-	
+
 	return suggestions
 }
 
 // FormatSuggestionForDisplay formats a suggestion for console output
 func FormatSuggestionForDisplay(suggestion object.ErrorSuggestion) string {
 	var result strings.Builder
-	
+
 	result.WriteString(fmt.Sprintf("💡 %s\n", suggestion.Title))
 	if suggestion.Description != "" {
 		result.WriteString(fmt.Sprintf("   %s\n", suggestion.Description))
 	}
-	
+
 	for i, fix := range suggestion.Fixes {
 		result.WriteString(fmt.Sprintf("   %d. %s\n", i+1, fix.Description))
 		if fix.Replacement != "" {
 			result.WriteString(fmt.Sprintf("      → %s\n", fix.Replacement))
 		}
 	}
-	
+
 	return result.String()
 }
 
 // CreateContextualErrorMessage creates a more helpful error message with context
 func CreateContextualErrorMessage(originalMessage string, context map[string]string) string {
 	var enhanced strings.Builder
-	
+
 	enhanced.WriteString(originalMessage)
-	
+
 	// Add context information
 	if len(context) > 0 {
 		enhanced.WriteString("\n\nContext:")
@@ -654,23 +654,23 @@ func CreateContextualErrorMessage(originalMessage string, context map[string]str
 			enhanced.WriteString(fmt.Sprintf("\n  %s: %s", key, value))
 		}
 	}
-	
+
 	return enhanced.String()
 }
 
 // GetErrorDocumentation returns documentation links for error types
 func GetErrorDocumentation(errorCode string) string {
 	docs := map[string]string{
-		"SYNTAX_ERROR":    "https://carrion-lang.org/docs/syntax",
-		"TYPE_ERROR":      "https://carrion-lang.org/docs/types",
-		"RUNTIME_ERROR":   "https://carrion-lang.org/docs/runtime",
-		"IMPORT_ERROR":    "https://carrion-lang.org/docs/modules",
-		"SEMANTIC_ERROR":  "https://carrion-lang.org/docs/semantics",
+		"SYNTAX_ERROR":   "https://carrion-lang.org/docs/syntax",
+		"TYPE_ERROR":     "https://carrion-lang.org/docs/types",
+		"RUNTIME_ERROR":  "https://carrion-lang.org/docs/runtime",
+		"IMPORT_ERROR":   "https://carrion-lang.org/docs/modules",
+		"SEMANTIC_ERROR": "https://carrion-lang.org/docs/semantics",
 	}
-	
+
 	if url, exists := docs[errorCode]; exists {
 		return fmt.Sprintf("For more information, see: %s", url)
 	}
-	
+
 	return "For more information, see: https://carrion-lang.org/docs/errors"
 }

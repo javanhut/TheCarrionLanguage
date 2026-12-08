@@ -323,7 +323,7 @@ var HttpModule = map[string]*object.Builtin{
 				return err
 			}
 
-			var result interface{}
+			var result any
 			if err := json.Unmarshal([]byte(jsonStr), &result); err != nil {
 				return &object.Error{Message: fmt.Sprintf("Failed to parse JSON: %v", err)}
 			}
@@ -552,7 +552,7 @@ func getHashValue(hash *object.Hash, key string) (object.Object, error) {
 	return nil, fmt.Errorf("key %s not found", key)
 }
 
-func jsonToObject(data interface{}) object.Object {
+func jsonToObject(data any) object.Object {
 	switch v := data.(type) {
 	case nil:
 		return &object.None{}
@@ -568,13 +568,13 @@ func jsonToObject(data interface{}) object.Object {
 		return &object.Float{Value: v}
 	case string:
 		return &object.String{Value: v}
-	case []interface{}:
+	case []any:
 		elements := make([]object.Object, len(v))
 		for i, elem := range v {
 			elements[i] = jsonToObject(elem)
 		}
 		return &object.Array{Elements: elements}
-	case map[string]interface{}:
+	case map[string]any:
 		result := &object.Hash{
 			Pairs: make(map[object.HashKey]object.HashPair),
 		}
@@ -591,7 +591,7 @@ func jsonToObject(data interface{}) object.Object {
 	}
 }
 
-func objectToInterface(obj object.Object) interface{} {
+func objectToInterface(obj object.Object) any {
 	switch o := obj.(type) {
 	case *object.None:
 		return nil
@@ -604,13 +604,13 @@ func objectToInterface(obj object.Object) interface{} {
 	case *object.String:
 		return o.Value
 	case *object.Array:
-		result := make([]interface{}, len(o.Elements))
+		result := make([]any, len(o.Elements))
 		for i, elem := range o.Elements {
 			result[i] = objectToInterface(elem)
 		}
 		return result
 	case *object.Hash:
-		result := make(map[string]interface{})
+		result := make(map[string]any)
 		for _, pair := range o.Pairs {
 			key := pair.Key.Inspect()
 			result[key] = objectToInterface(pair.Value)

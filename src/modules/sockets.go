@@ -18,7 +18,7 @@ import (
 
 // Global socket handle registry
 var (
-	socketHandles           = make(map[int64]interface{})
+	socketHandles           = make(map[int64]any)
 	nextSocketHandle  int64 = 1
 	socketHandleMutex sync.RWMutex
 )
@@ -67,14 +67,14 @@ func extractSocketInt(obj object.Object) (int64, bool) {
 }
 
 // Socket handle management
-func getSocketHandle(handleID int64) (interface{}, bool) {
+func getSocketHandle(handleID int64) (any, bool) {
 	socketHandleMutex.RLock()
 	defer socketHandleMutex.RUnlock()
 	socket, exists := socketHandles[handleID]
 	return socket, exists
 }
 
-func storeSocketHandle(socket interface{}) int64 {
+func storeSocketHandle(socket any) int64 {
 	socketHandleMutex.Lock()
 	defer socketHandleMutex.Unlock()
 	handleID := nextSocketHandle
@@ -122,7 +122,7 @@ func allocatePort(address string) (string, string) {
 	var message string
 
 	// Try up to 100 ports to find an available one
-	for attempts := 0; attempts < 100; attempts++ {
+	for attempts := range 100 {
 		// Validate current port number is still in range
 		if !isValidPort(portNum) {
 			message = fmt.Sprintf("Could not find available port starting from %d (reached end of valid port range)", originalPort)
@@ -1168,7 +1168,7 @@ func startUnixServer(address string, timeout time.Duration) object.Object {
 	var message string
 
 	// Try up to 100 different socket file names
-	for attempts := 0; attempts < 100; attempts++ {
+	for attempts := range 100 {
 		listener, err := net.Listen("unix", address)
 		if err != nil {
 			// If error is because file exists, try incrementing the filename
@@ -1202,7 +1202,7 @@ func startUnixServer(address string, timeout time.Duration) object.Object {
 	return &object.Error{Message: fmt.Sprintf("could not find available Unix socket name starting from %s", originalAddress)}
 }
 
-func sendData(socket interface{}, data string) object.Object {
+func sendData(socket any, data string) object.Object {
 	switch s := socket.(type) {
 	case *TCPSocket:
 		if s.Conn == nil {
@@ -1239,7 +1239,7 @@ func sendData(socket interface{}, data string) object.Object {
 	}
 }
 
-func receiveData(socket interface{}, bufferSize int64) object.Object {
+func receiveData(socket any, bufferSize int64) object.Object {
 	switch s := socket.(type) {
 	case *TCPSocket:
 		if s.Conn == nil {
@@ -1279,7 +1279,7 @@ func receiveData(socket interface{}, bufferSize int64) object.Object {
 	}
 }
 
-func sendDataTo(socket interface{}, data string, targetAddress string) object.Object {
+func sendDataTo(socket any, data string, targetAddress string) object.Object {
 	switch s := socket.(type) {
 	case *UDPSocket:
 		if s.Conn == nil {
@@ -1304,7 +1304,7 @@ func sendDataTo(socket interface{}, data string, targetAddress string) object.Ob
 	}
 }
 
-func receiveDataFrom(socket interface{}, bufferSize int64) object.Object {
+func receiveDataFrom(socket any, bufferSize int64) object.Object {
 	switch s := socket.(type) {
 	case *UDPSocket:
 		if s.Conn == nil {
@@ -1341,7 +1341,7 @@ func receiveDataFrom(socket interface{}, bufferSize int64) object.Object {
 	}
 }
 
-func closeSocket(socket interface{}) error {
+func closeSocket(socket any) error {
 	// Check if socket is nil
 	if socket == nil {
 		return nil
@@ -1421,7 +1421,7 @@ func closeSocket(socket interface{}) error {
 	return nil
 }
 
-func listenForConnections(socket interface{}) object.Object {
+func listenForConnections(socket any) object.Object {
 	switch s := socket.(type) {
 	case *TCPListener:
 		// Return the same handle since it's already a listener wrapper
@@ -1447,7 +1447,7 @@ func listenForConnections(socket interface{}) object.Object {
 	}
 }
 
-func acceptConnection(socket interface{}) object.Object {
+func acceptConnection(socket any) object.Object {
 	switch s := socket.(type) {
 	case *TCPListener:
 		conn, err := s.Listener.Accept()
@@ -1471,7 +1471,7 @@ func acceptConnection(socket interface{}) object.Object {
 			return &object.Error{Message: fmt.Sprintf("failed to accept connection: %v", err)}
 		}
 
-		var newSocket interface{}
+		var newSocket any
 		switch s.Addr().Network() {
 		case "tcp":
 			newSocket = &TCPSocket{
@@ -1500,7 +1500,7 @@ func acceptConnection(socket interface{}) object.Object {
 	}
 }
 
-func setSocketTimeout(socket interface{}, timeout time.Duration) object.Object {
+func setSocketTimeout(socket any, timeout time.Duration) object.Object {
 	switch s := socket.(type) {
 	case *TCPSocket:
 		s.Timeout = timeout
@@ -1533,7 +1533,7 @@ func setSocketTimeout(socket interface{}, timeout time.Duration) object.Object {
 	return &object.None{}
 }
 
-func getSocketInfo(socket interface{}) object.Object {
+func getSocketInfo(socket any) object.Object {
 	result := &object.Hash{
 		Pairs: make(map[object.HashKey]object.HashPair),
 	}

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -1763,10 +1764,7 @@ func (p *Parser) getIndentLevel() int {
 func (p *Parser) updateIndentStack(tok token.Token) {
 	switch tok.Type {
 	case token.INDENT:
-		indent := tok.Column - 1
-		if indent < 0 {
-			indent = 0
-		}
+		indent := max(tok.Column-1, 0)
 		p.indentStack = append(p.indentStack, indent)
 	case token.DEDENT:
 		if len(p.indentStack) > 1 {
@@ -2358,13 +2356,7 @@ func (p *Parser) parseImportStatement() ast.Statement {
 			// First check if this is a file extension (like .crl)
 			// Known file extensions should not be treated as selective imports
 			knownExtensions := []string{"crl", "crln"}
-			isFileExtension := false
-			for _, ext := range knownExtensions {
-				if potentialName == ext {
-					isFileExtension = true
-					break
-				}
-			}
+			isFileExtension := slices.Contains(knownExtensions, potentialName)
 
 			if isFileExtension {
 				// This is a file path with extension, not a selective import

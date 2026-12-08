@@ -9,7 +9,7 @@ import (
 
 // Global Excel file handle registry
 var (
-	excelHandles     = make(map[int64]*excelize.File)
+	excelHandles           = make(map[int64]*excelize.File)
 	nextExcelHandle  int64 = 1
 	excelHandleMutex sync.RWMutex
 )

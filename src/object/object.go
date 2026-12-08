@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -536,9 +537,7 @@ func (gm *GoroutineManager) GetAllNamedGoroutines() map[string]*Goroutine {
 	gm.mu.RLock()
 	defer gm.mu.RUnlock()
 	result := make(map[string]*Goroutine, len(gm.Goroutines))
-	for name, goroutine := range gm.Goroutines {
-		result[name] = goroutine
-	}
+	maps.Copy(result, gm.Goroutines)
 	return result
 }
 

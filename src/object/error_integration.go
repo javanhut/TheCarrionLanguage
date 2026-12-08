@@ -86,12 +86,12 @@ func (ctx *ErrorContext) getSourceLine(lineNum int) string {
 	if ctx.SourceCode == "" || lineNum <= 0 {
 		return ""
 	}
-	
+
 	lines := strings.Split(ctx.SourceCode, "\n")
 	if lineNum > len(lines) {
 		return ""
 	}
-	
+
 	return lines[lineNum-1]
 }
 
@@ -103,25 +103,25 @@ func (ctx *ErrorContext) NewEnhancedRuntimeError(message string) *EnhancedError 
 		// Fall back to basic error for compatibility
 		return UpgradeToEnhancedError(&Error{Message: message}, ctx.CreateSpan())
 	}
-	
+
 	span := ctx.CreateSpan()
 	err := NewRuntimeError(message, span)
-	
+
 	// Add context information
 	if ctx.CurrentFunction != "" {
 		err.AddContext("function", &String{Value: ctx.CurrentFunction})
 	}
-	
+
 	// Add variable context
 	for name, value := range ctx.Environment {
 		err.AddContext(fmt.Sprintf("variable_%s", name), &String{Value: value})
 	}
-	
+
 	// Add stack trace
 	for _, entry := range ctx.CallStack {
 		err.AddStackEntry(entry.FunctionName, entry.Position)
 	}
-	
+
 	return err
 }
 
@@ -129,11 +129,11 @@ func (ctx *ErrorContext) NewEnhancedRuntimeError(message string) *EnhancedError 
 func (ctx *ErrorContext) NewEnhancedTypeError(message string, expectedType, actualType string) *EnhancedError {
 	span := ctx.CreateSpan()
 	err := NewTypeError(message, span)
-	
+
 	// Add type-specific context
 	err.AddContext("expected_type", &String{Value: expectedType})
 	err.AddContext("actual_type", &String{Value: actualType})
-	
+
 	// Add type conversion suggestion
 	err.AddSuggestion(
 		"Type conversion",
@@ -142,7 +142,7 @@ func (ctx *ErrorContext) NewEnhancedTypeError(message string, expectedType, actu
 			Description: fmt.Sprintf("Use %s() to convert the value", expectedType),
 		},
 	)
-	
+
 	return err
 }
 
@@ -150,10 +150,10 @@ func (ctx *ErrorContext) NewEnhancedTypeError(message string, expectedType, actu
 func (ctx *ErrorContext) NewEnhancedSyntaxError(message string, token string) *EnhancedError {
 	span := ctx.CreateSpan()
 	err := NewSyntaxError(message, span)
-	
+
 	// Add token context
 	err.AddContext("token", &String{Value: token})
-	
+
 	return err
 }
 
@@ -162,11 +162,11 @@ func (ctx *ErrorContext) NewEnhancedIndexError(index int, length int) *EnhancedE
 	span := ctx.CreateSpan()
 	message := fmt.Sprintf("index %d out of bounds for length %d", index, length)
 	err := NewRuntimeError(message, span)
-	
+
 	// Add index-specific context
 	err.AddContext("index", &Integer{Value: int64(index)})
 	err.AddContext("length", &Integer{Value: int64(length)})
-	
+
 	// Add bounds checking suggestion
 	err.AddSuggestion(
 		"Bounds checking",
@@ -178,7 +178,7 @@ func (ctx *ErrorContext) NewEnhancedIndexError(index int, length int) *EnhancedE
 			Description: "Or use safe access methods that return None for invalid indices",
 		},
 	)
-	
+
 	return err
 }
 
@@ -187,12 +187,12 @@ func (ctx *ErrorContext) NewEnhancedArgumentError(functionName string, expected,
 	span := ctx.CreateSpan()
 	message := fmt.Sprintf("function %s expects %d arguments, got %d", functionName, expected, actual)
 	err := NewRuntimeError(message, span)
-	
+
 	// Add function-specific context
 	err.AddContext("function", &String{Value: functionName})
 	err.AddContext("expected_args", &Integer{Value: int64(expected)})
 	err.AddContext("actual_args", &Integer{Value: int64(actual)})
-	
+
 	// Add argument suggestion
 	if actual < expected {
 		err.AddSuggestion(
@@ -211,7 +211,7 @@ func (ctx *ErrorContext) NewEnhancedArgumentError(functionName string, expected,
 			},
 		)
 	}
-	
+
 	return err
 }
 
@@ -221,17 +221,17 @@ func (ctx *ErrorContext) NewEnhancedArgumentError(functionName string, expected,
 func (ctx *ErrorContext) UpgradeError(err Object) *EnhancedError {
 	span := ctx.CreateSpan()
 	enhanced := UpgradeToEnhancedError(err, span)
-	
+
 	// Add current context
 	if ctx.CurrentFunction != "" {
 		enhanced.AddContext("function", &String{Value: ctx.CurrentFunction})
 	}
-	
+
 	// Add stack trace
 	for _, entry := range ctx.CallStack {
 		enhanced.AddStackEntry(entry.FunctionName, entry.Position)
 	}
-	
+
 	return enhanced
 }
 
@@ -259,7 +259,7 @@ func ChainErrors(primary *EnhancedError, secondary *EnhancedError) *EnhancedErro
 	if secondary == nil {
 		return primary
 	}
-	
+
 	return primary.WithCause(secondary)
 }
 
@@ -268,19 +268,19 @@ func MergeErrors(errors []*EnhancedError) *EnhancedError {
 	if len(errors) == 0 {
 		return nil
 	}
-	
+
 	if len(errors) == 1 {
 		return errors[0]
 	}
-	
+
 	// Use the first error as the primary
 	primary := errors[0]
-	
+
 	// Add others as related errors
 	for i := 1; i < len(errors); i++ {
 		primary.AddRelatedError(errors[i])
 	}
-	
+
 	return primary
 }
 
@@ -289,9 +289,9 @@ func CreateCompoundError(errors []Object, context *ErrorContext) *EnhancedError 
 	if len(errors) == 0 {
 		return nil
 	}
-	
+
 	var enhancedErrors []*EnhancedError
-	
+
 	// Convert all errors to enhanced errors
 	for _, err := range errors {
 		if enhanced := ExtractEnhancedError(err); enhanced != nil {
@@ -302,7 +302,7 @@ func CreateCompoundError(errors []Object, context *ErrorContext) *EnhancedError 
 			enhancedErrors = append(enhancedErrors, enhanced)
 		}
 	}
-	
+
 	return MergeErrors(enhancedErrors)
 }
 
@@ -313,7 +313,7 @@ func PropagateError(err Object, context *ErrorContext) *EnhancedError {
 	if err == nil {
 		return nil
 	}
-	
+
 	// If it's already an enhanced error, just add current context
 	if enhanced := ExtractEnhancedError(err); enhanced != nil {
 		// Add current function to stack if not already there
@@ -322,7 +322,7 @@ func PropagateError(err Object, context *ErrorContext) *EnhancedError {
 		}
 		return enhanced
 	}
-	
+
 	// Upgrade to enhanced error
 	return context.UpgradeError(err)
 }
@@ -332,14 +332,14 @@ func WrapError(err Object, wrapMessage string, context *ErrorContext) *EnhancedE
 	if err == nil {
 		return nil
 	}
-	
+
 	enhanced := context.UpgradeError(err)
-	
+
 	// Create a new error that wraps the original
 	span := context.CreateSpan()
 	wrapper := NewRuntimeError(wrapMessage, span)
 	wrapper.WithCause(enhanced)
-	
+
 	return wrapper
 }
 
@@ -359,7 +359,7 @@ func (ctx *ErrorContext) PopCallContext() {
 	if len(ctx.CallStack) > 0 {
 		ctx.CallStack = ctx.CallStack[:len(ctx.CallStack)-1]
 	}
-	
+
 	// Update current function
 	if len(ctx.CallStack) > 0 {
 		ctx.CurrentFunction = ctx.CallStack[len(ctx.CallStack)-1].FunctionName
@@ -381,9 +381,9 @@ func (ctx *ErrorContext) CreateUndefinedVariableError(variableName string) *Enha
 	span := ctx.CreateSpan()
 	message := fmt.Sprintf("identifier not found: %s", variableName)
 	err := NewRuntimeError(message, span)
-	
+
 	err.AddContext("variable_name", &String{Value: variableName})
-	
+
 	// Add helpful suggestions
 	err.AddSuggestion(
 		"Define the variable",
@@ -392,24 +392,24 @@ func (ctx *ErrorContext) CreateUndefinedVariableError(variableName string) *Enha
 			Description: fmt.Sprintf("Add: %s = value", variableName),
 		},
 	)
-	
+
 	// Check for similar variable names
 	ctx.suggestSimilarVariables(err, variableName)
-	
+
 	return err
 }
 
 // suggestSimilarVariables suggests similar variable names
 func (ctx *ErrorContext) suggestSimilarVariables(err *EnhancedError, target string) {
 	var suggestions []string
-	
+
 	// Simple similarity check (can be enhanced with better algorithms)
 	for name := range ctx.Environment {
 		if strings.Contains(name, target) || strings.Contains(target, name) {
 			suggestions = append(suggestions, name)
 		}
 	}
-	
+
 	if len(suggestions) > 0 {
 		err.AddNote(
 			fmt.Sprintf("Did you mean: %s", strings.Join(suggestions, ", ")),

@@ -113,16 +113,16 @@ type ErrorNote struct {
 // EnhancedError represents a comprehensive error with detailed context and suggestions
 type EnhancedError struct {
 	ErrorType     ObjectType
-	Code          string          // Error code (e.g., "E0001", "SYNTAX_ERROR")
-	Title         string          // Main error title
-	Message       string          // Detailed error message
-	Level         ErrorLevel      // Error severity level
-	Category      ErrorCategory   // Error category
-	MainSpan      ErrorSpan       // Primary error location
-	Labels        []ErrorLabel    // Additional labels pointing to relevant code
+	Code          string            // Error code (e.g., "E0001", "SYNTAX_ERROR")
+	Title         string            // Main error title
+	Message       string            // Detailed error message
+	Level         ErrorLevel        // Error severity level
+	Category      ErrorCategory     // Error category
+	MainSpan      ErrorSpan         // Primary error location
+	Labels        []ErrorLabel      // Additional labels pointing to relevant code
 	Suggestions   []ErrorSuggestion // Suggestions for fixing the error
-	Notes         []ErrorNote     // Additional notes and context
-	Cause         *EnhancedError  // Underlying cause
+	Notes         []ErrorNote       // Additional notes and context
+	Cause         *EnhancedError    // Underlying cause
 	Stack         []StackTraceEntry // Call stack
 	Context       map[string]Object // Additional context information
 	RelatedErrors []*EnhancedError  // Related errors
@@ -375,7 +375,7 @@ var CommonErrorSuggestions = map[string]ErrorSuggestion{
 func GetSuggestionForError(errorMessage string) *ErrorSuggestion {
 	// Simple pattern matching for common errors
 	lowerMessage := strings.ToLower(errorMessage)
-	
+
 	if strings.Contains(lowerMessage, "identifier not found") || strings.Contains(lowerMessage, "undefined") {
 		if strings.Contains(lowerMessage, "function") {
 			suggestion := CommonErrorSuggestions["UNDEFINED_FUNCTION"]
@@ -384,47 +384,47 @@ func GetSuggestionForError(errorMessage string) *ErrorSuggestion {
 		suggestion := CommonErrorSuggestions["UNDEFINED_VARIABLE"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "wrong number of arguments") {
 		suggestion := CommonErrorSuggestions["WRONG_ARGUMENT_COUNT"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "invalid assignment") {
 		suggestion := CommonErrorSuggestions["INVALID_ASSIGNMENT"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "division by zero") {
 		suggestion := CommonErrorSuggestions["DIVISION_BY_ZERO"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "type mismatch") || strings.Contains(lowerMessage, "cannot be used") {
 		suggestion := CommonErrorSuggestions["TYPE_MISMATCH"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "expected") && strings.Contains(lowerMessage, "token") {
 		suggestion := CommonErrorSuggestions["EXPECTED_TOKEN"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "unexpected") && strings.Contains(lowerMessage, "token") {
 		suggestion := CommonErrorSuggestions["UNEXPECTED_TOKEN"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "missing") && strings.Contains(lowerMessage, "colon") {
 		suggestion := CommonErrorSuggestions["MISSING_COLON"]
 		return &suggestion
 	}
-	
+
 	if strings.Contains(lowerMessage, "indent") {
 		suggestion := CommonErrorSuggestions["INDENTATION_ERROR"]
 		return &suggestion
 	}
-	
+
 	return nil
 }
 
@@ -433,7 +433,7 @@ func UpgradeToEnhancedError(oldError Object, span ErrorSpan) *EnhancedError {
 	if oldError == nil {
 		return nil
 	}
-	
+
 	switch err := oldError.(type) {
 	case *Error:
 		enhanced := NewRuntimeError(err.Message, span)
@@ -441,7 +441,7 @@ func UpgradeToEnhancedError(oldError Object, span ErrorSpan) *EnhancedError {
 			enhanced.AddSuggestion(suggestion.Title, suggestion.Description, suggestion.Fixes...)
 		}
 		return enhanced
-		
+
 	case *ErrorWithTrace:
 		enhanced := NewRuntimeError(err.Message, span)
 		enhanced.Stack = err.Stack
@@ -455,7 +455,7 @@ func UpgradeToEnhancedError(oldError Object, span ErrorSpan) *EnhancedError {
 			enhanced.AddSuggestion(suggestion.Title, suggestion.Description, suggestion.Fixes...)
 		}
 		return enhanced
-		
+
 	case *CustomError:
 		enhanced := NewEnhancedError(CUSTOM_ERROR_OBJ, err.Message, span).
 			WithCode("CUSTOM_ERROR").
@@ -465,7 +465,7 @@ func UpgradeToEnhancedError(oldError Object, span ErrorSpan) *EnhancedError {
 			enhanced.AddContext(key, value)
 		}
 		return enhanced
-		
+
 	default:
 		return NewRuntimeError(oldError.Inspect(), span)
 	}

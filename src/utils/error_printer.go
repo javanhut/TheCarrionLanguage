@@ -328,21 +328,6 @@ func printFixSuggestions(err *object.ErrorWithTrace) {
 	}
 }
 
-// Helper functions
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
 // PrintParseFail formats parser error information
 func PrintParseFail(filename string, content string, errors []string) {
 	fmt.Printf(

@@ -18,12 +18,12 @@ func TestEvalIntegerExpression(t *testing.T) {
 		{"10", 10},
 		{"-5", -5},
 		{"-10", -10},
-       {"x = 1; ++x", 2},
-       {"x = 5; ++x", 6},
-       {"x = 10; ++x", 11},
-       {"x = 1; --x", 0},
-       {"x = 0; --x", -1},
-       {"x = 10; --x", 9},
+		{"x = 1; ++x", 2},
+		{"x = 5; ++x", 6},
+		{"x = 10; ++x", 11},
+		{"x = 1; --x", 0},
+		{"x = 0; --x", -1},
+		{"x = 10; --x", 9},
 		{"5 + 5 + 5 + 5 - 10", 10},
 		{"2 * 2 * 2 * 2 * 2", 32},
 		{"-50 + 100 + -50", 0},
@@ -54,7 +54,7 @@ func testEval(input string) object.Object {
 		return &object.Error{Message: strings.Join(p.Errors(), ", ")}
 	}
 
-   // Evaluate AST with direct execution context for proper main statement handling
+	// Evaluate AST with direct execution context for proper main statement handling
 	ctx := &CallContext{
 		FunctionName:      "<program>",
 		Node:              program,
@@ -150,7 +150,7 @@ func TestBangOperator(t *testing.T) {
 func TestIfElseExpression(t *testing.T) {
 	tests := []struct {
 		input    string
-		expected interface{}
+		expected any
 	}{
 		{"if(True): 10", 10},
 		{"if(False): 10", nil},
@@ -236,23 +236,23 @@ func TestErrorHandling(t *testing.T) {
 		{`"Hello" - "World"`, "unknown operator: STRING - STRING"},
 		//{`{"name": "Carrion"}[spell add(x,y): return x + y]`, "unusable as hash key: SPELL"},
 	}
-    for _, tt := range tests {
-        evaluated := testEval(tt.input)
-        // Extract error message from Error or ErrorWithTrace
-        var errMessage string
-        switch err := evaluated.(type) {
-        case *object.Error:
-            errMessage = err.Message
-        case *object.ErrorWithTrace:
-            errMessage = err.Message
-        default:
-            t.Errorf("no error object returned. got=%T (%+v)", evaluated, evaluated)
-            continue
-        }
-        if errMessage != tt.expectedMessage {
-            t.Errorf("wrong error message. expected=%q, got=%q", tt.expectedMessage, errMessage)
-        }
-    }
+	for _, tt := range tests {
+		evaluated := testEval(tt.input)
+		// Extract error message from Error or ErrorWithTrace
+		var errMessage string
+		switch err := evaluated.(type) {
+		case *object.Error:
+			errMessage = err.Message
+		case *object.ErrorWithTrace:
+			errMessage = err.Message
+		default:
+			t.Errorf("no error object returned. got=%T (%+v)", evaluated, evaluated)
+			continue
+		}
+		if errMessage != tt.expectedMessage {
+			t.Errorf("wrong error message. expected=%q, got=%q", tt.expectedMessage, errMessage)
+		}
+	}
 }
 
 func TestAssignmentStatements(t *testing.T) {
@@ -319,7 +319,7 @@ func TestStringConcatenation(t *testing.T) {
 func TestBuiltinFunctions(t *testing.T) {
 	tests := []struct {
 		input    string
-		expected interface{}
+		expected any
 	}{
 		{`len("")`, 0},
 		{`len("four")`, 4},
@@ -366,7 +366,7 @@ func TestArrayLiterals(t *testing.T) {
 func TestArrayIndexExpressions(t *testing.T) {
 	tests := []struct {
 		input    string
-		expected interface{}
+		expected any
 	}{
 		{
 			"[1, 2, 3][0]",
@@ -472,7 +472,7 @@ func TestHashLiterals(t *testing.T) {
 func TestHashIndexExpressions(t *testing.T) {
 	tests := []struct {
 		input    string
-		expected interface{}
+		expected any
 	}{
 		{
 			`{"foo": 5}["foo"]`,
@@ -817,7 +817,7 @@ result = s[1]`
 			t.Errorf("string has wrong value. got=%q, wanted=%q", result.Value, "e")
 		}
 	})
-	
+
 	t.Run("string indexing bounds", func(t *testing.T) {
 		tests := []struct {
 			input    string
@@ -827,7 +827,7 @@ result = s[1]`
 			{`s = "hello"; s[0]`, "h", "first character"},
 			{`s = "hello"; s[4]`, "o", "last character"},
 		}
-		
+
 		for _, tt := range tests {
 			t.Run(tt.desc, func(t *testing.T) {
 				evaluated := testEval(tt.input)
@@ -841,7 +841,7 @@ result = s[1]`
 			})
 		}
 	})
-	
+
 	t.Run("array indexing should work correctly", func(t *testing.T) {
 		input := `arr = [1, 2, 3]
 result = arr[1]`

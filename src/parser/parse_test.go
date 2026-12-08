@@ -58,9 +58,9 @@ func checkParserErrors(t *testing.T, p *Parser) {
 func TestParsingInfixExpressions(t *testing.T) {
 	infixTests := []struct {
 		input    string
-		leftVal  interface{}
+		leftVal  any
 		operator string
-		rightVal interface{}
+		rightVal any
 	}{
 		{"5 + 5", 5, "+", 5},
 		{"5 - 5", 5, "-", 5},
@@ -451,7 +451,7 @@ spell add(x, y):
 	}
 }
 
-func testLiteralExpression(t *testing.T, expr ast.Expression, expected interface{}) bool {
+func testLiteralExpression(t *testing.T, expr ast.Expression, expected any) bool {
 	switch v := expected.(type) {
 	case int:
 		return testIntegerLiteral(t, expr, int64(v))
@@ -555,9 +555,9 @@ spell add(x, y): return x + y
 func testInfixExpression(
 	t *testing.T,
 	exp ast.Expression,
-	left interface{},
+	left any,
 	operator string,
-	right interface{},
+	right any,
 ) bool {
 	opExp, ok := exp.(*ast.InfixExpression)
 	if !ok {
@@ -581,7 +581,7 @@ func TestParsingPrefixExpressions(t *testing.T) {
 	prefixTests := []struct {
 		input    string
 		operator string
-		value    interface{}
+		value    any
 	}{
 		{"!5", "!", 5},
 		{"-15", "-", 15},

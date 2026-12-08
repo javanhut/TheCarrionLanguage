@@ -21,8 +21,8 @@ type Lexer struct {
 	tokenQueue     []token.Token // Queue for pending DEDENT tokens
 
 	// Indentation style tracking for strict enforcement
-	indentStyle     byte // 0 = unset, ' ' = spaces, '\t' = tabs
-	indentStyleLine int  // Line number (1-indexed) where indentation style was first set
+	indentStyle     byte   // 0 = unset, ' ' = spaces, '\t' = tabs
+	indentStyleLine int    // Line number (1-indexed) where indentation style was first set
 	indentError     string // Non-empty if an indentation error was detected
 }
 
@@ -47,56 +47,56 @@ func NewWithFilename(input string, sourceFile string) *Lexer {
 }
 
 func (l *Lexer) NextToken() token.Token {
-   // First check if there are queued tokens to return
-   if len(l.tokenQueue) > 0 {
-       token := l.tokenQueue[0]
-       l.tokenQueue = l.tokenQueue[1:]
-       return token
-   }
+	// First check if there are queued tokens to return
+	if len(l.tokenQueue) > 0 {
+		token := l.tokenQueue[0]
+		l.tokenQueue = l.tokenQueue[1:]
+		return token
+	}
 
-   if l.finished {
-       // At EOF, unwind any remaining indents
-       if len(l.indentStack) > 1 {
-           l.indentStack = l.indentStack[:len(l.indentStack)-1]
-           return l.newToken(token.DEDENT, "")
-       }
-       return l.newToken(token.EOF, "")
-   }
+	if l.finished {
+		// At EOF, unwind any remaining indents
+		if len(l.indentStack) > 1 {
+			l.indentStack = l.indentStack[:len(l.indentStack)-1]
+			return l.newToken(token.DEDENT, "")
+		}
+		return l.newToken(token.EOF, "")
+	}
 
-   // Handle indentation changes at the start of a new line, skipping simple newlines/indents
-   // Skip blank or whitespace-only lines entirely
-   if l.charIndex == 0 && strings.TrimSpace(l.currLine) == "" {
-       l.advanceLine()
-       return l.NextToken()
-   }
-   // Handle indentation changes at the start of a new line, but be selective about tokens
-   if l.charIndex == 0 && !l.indentResolved {
-       l.indentResolved = true
-       newIndent, indentErr := l.measureIndent(l.currLine)
-       if indentErr != "" {
-           return token.Token{
-               Type:     token.INDENT_ERROR,
-               Literal:  indentErr,
-               Filename: l.sourceFile,
-               Line:     l.lineIndex + 1,
-               Column:   1,
-           }
-       }
-       tok := l.handleIndentChange(newIndent)
-       // Return all indentation-related tokens
-       if tok.Type == token.NEWLINE || tok.Type == token.INDENT || tok.Type == token.DEDENT {
-           return tok
-       }
-       // Continue to next token for other cases
-       return l.NextToken()
-   }
+	// Handle indentation changes at the start of a new line, skipping simple newlines/indents
+	// Skip blank or whitespace-only lines entirely
+	if l.charIndex == 0 && strings.TrimSpace(l.currLine) == "" {
+		l.advanceLine()
+		return l.NextToken()
+	}
+	// Handle indentation changes at the start of a new line, but be selective about tokens
+	if l.charIndex == 0 && !l.indentResolved {
+		l.indentResolved = true
+		newIndent, indentErr := l.measureIndent(l.currLine)
+		if indentErr != "" {
+			return token.Token{
+				Type:     token.INDENT_ERROR,
+				Literal:  indentErr,
+				Filename: l.sourceFile,
+				Line:     l.lineIndex + 1,
+				Column:   1,
+			}
+		}
+		tok := l.handleIndentChange(newIndent)
+		// Return all indentation-related tokens
+		if tok.Type == token.NEWLINE || tok.Type == token.INDENT || tok.Type == token.DEDENT {
+			return tok
+		}
+		// Continue to next token for other cases
+		return l.NextToken()
+	}
 
-   // Generate NEWLINE token at end of line
-   if l.charIndex >= len(l.currLine) {
-       l.advanceLine()
-       // Return NEWLINE token for explicit line break
-       return l.newToken(token.NEWLINE, "")
-   }
+	// Generate NEWLINE token at end of line
+	if l.charIndex >= len(l.currLine) {
+		l.advanceLine()
+		// Return NEWLINE token for explicit line break
+		return l.newToken(token.NEWLINE, "")
+	}
 
 	ch := l.currLine[l.charIndex]
 
@@ -281,7 +281,6 @@ func (l *Lexer) NextToken() token.Token {
 		}
 		l.charIndex++
 		return l.newToken(token.DOT, ".")
-
 
 	case '&':
 		l.charIndex++
@@ -524,15 +523,15 @@ func (l *Lexer) handleIndentChange(newIndent int) token.Token {
 		l.indentStack = l.indentStack[:len(l.indentStack)-1]
 		dedentCount++
 	}
-	
+
 	// Set charIndex to the new indentation level
 	l.charIndex = newIndent
-	
+
 	// Queue additional DEDENT tokens if needed
 	for i := 1; i < dedentCount; i++ {
 		l.tokenQueue = append(l.tokenQueue, l.newToken(token.DEDENT, ""))
 	}
-	
+
 	// Return the first DEDENT token
 	return l.newToken(token.DEDENT, "")
 }

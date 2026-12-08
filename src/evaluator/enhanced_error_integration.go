@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/javanhut/TheCarrionLanguage/src/object"
 	"github.com/javanhut/TheCarrionLanguage/src/utils"
+	"slices"
 )
 
 // EnhancedEvaluator wraps the standard evaluator with enhanced error handling
@@ -22,7 +23,7 @@ func NewEnhancedEvaluator(filename, sourceCode string) *EnhancedEvaluator {
 // Enhanced error creation functions for the evaluator
 
 // newEnhancedError creates an enhanced error with current context
-func (ee *EnhancedEvaluator) newEnhancedError(message string, args ...interface{}) *object.EnhancedError {
+func (ee *EnhancedEvaluator) newEnhancedError(message string, args ...any) *object.EnhancedError {
 	formattedMessage := fmt.Sprintf(message, args...)
 	return ee.Context.NewEnhancedRuntimeError(formattedMessage)
 }
@@ -96,17 +97,17 @@ func (ee *EnhancedEvaluator) addVariable(name string, value object.Object) {
 func EnhancedNewError(message string, sourceCode string, filename string, line, column int) *object.EnhancedError {
 	context := object.NewErrorContext(filename, sourceCode)
 	context.SetPosition(line, column)
-	
+
 	err := context.NewEnhancedRuntimeError(message)
-	
+
 	// Add suggestions based on error pattern
 	enhanced := utils.EnhanceErrorWithSuggestions(err, sourceCode)
-	
+
 	return enhanced
 }
 
 // EnhancedNewErrorf creates an enhanced error with formatted message
-func EnhancedNewErrorf(sourceCode string, filename string, line, column int, format string, args ...interface{}) *object.EnhancedError {
+func EnhancedNewErrorf(sourceCode string, filename string, line, column int, format string, args ...any) *object.EnhancedError {
 	message := fmt.Sprintf(format, args...)
 	return EnhancedNewError(message, sourceCode, filename, line, column)
 }
@@ -116,22 +117,22 @@ func UpgradeExistingError(err object.Object, sourceCode string, filename string,
 	if err == nil {
 		return nil
 	}
-	
+
 	// If it's already an enhanced error, return it
 	if enhanced := extractEnhancedError(err); enhanced != nil {
 		return enhanced
 	}
-	
+
 	// Create context
 	context := object.NewErrorContext(filename, sourceCode)
 	context.SetPosition(line, column)
-	
+
 	// Upgrade the error
 	enhanced := context.UpgradeError(err)
-	
+
 	// Add suggestions
 	enhanced = utils.EnhanceErrorWithSuggestions(enhanced, sourceCode)
-	
+
 	return enhanced
 }
 
@@ -141,7 +142,7 @@ func UpgradeExistingError(err object.Object, sourceCode string, filename string,
 func CreateUndefinedIdentifierError(identifier string, sourceCode string, filename string, line, column int) *object.EnhancedError {
 	context := object.NewErrorContext(filename, sourceCode)
 	context.SetPosition(line, column)
-	
+
 	return context.CreateUndefinedVariableError(identifier)
 }
 
@@ -149,7 +150,7 @@ func CreateUndefinedIdentifierError(identifier string, sourceCode string, filena
 func CreateTypeMismatchError(operation string, leftType, rightType object.ObjectType, sourceCode string, filename string, line, column int) *object.EnhancedError {
 	context := object.NewErrorContext(filename, sourceCode)
 	context.SetPosition(line, column)
-	
+
 	message := fmt.Sprintf("type mismatch: %s %s %s", leftType, operation, rightType)
 	return context.NewEnhancedTypeError(message, string(leftType), string(rightType))
 }
@@ -158,7 +159,7 @@ func CreateTypeMismatchError(operation string, leftType, rightType object.Object
 func CreateIndexOutOfBoundsError(index, length int, sourceCode string, filename string, line, column int) *object.EnhancedError {
 	context := object.NewErrorContext(filename, sourceCode)
 	context.SetPosition(line, column)
-	
+
 	return context.NewEnhancedIndexError(index, length)
 }
 
@@ -166,7 +167,7 @@ func CreateIndexOutOfBoundsError(index, length int, sourceCode string, filename 
 func CreateArgumentCountError(functionName string, expected, actual int, sourceCode string, filename string, line, column int) *object.EnhancedError {
 	context := object.NewErrorContext(filename, sourceCode)
 	context.SetPosition(line, column)
-	
+
 	return context.NewEnhancedArgumentError(functionName, expected, actual)
 }
 
@@ -182,7 +183,7 @@ func PrintEnhancedErrorSimple(err *object.EnhancedError) {
 	// Create a simplified version for basic output
 	fmt.Printf("Error: %s\n", err.Message)
 	fmt.Printf("Location: %s\n", err.MainSpan.String())
-	
+
 	if len(err.Suggestions) > 0 {
 		fmt.Printf("Suggestion: %s\n", err.Suggestions[0].Title)
 	}
@@ -192,24 +193,19 @@ func PrintEnhancedErrorSimple(err *object.EnhancedError) {
 
 // HasEnhancedErrors checks if a slice of objects contains enhanced errors
 func HasEnhancedErrors(objects []object.Object) bool {
-	for _, obj := range objects {
-		if isEnhancedError(obj) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(objects, isEnhancedError)
 }
 
 // CollectEnhancedErrors collects all enhanced errors from a slice of objects
 func CollectEnhancedErrors(objects []object.Object) []*object.EnhancedError {
 	var errors []*object.EnhancedError
-	
+
 	for _, obj := range objects {
 		if enhanced := extractEnhancedError(obj); enhanced != nil {
 			errors = append(errors, enhanced)
 		}
 	}
-	
+
 	return errors
 }
 
@@ -241,13 +237,13 @@ func DisableEnhancedErrors(evaluator *EnhancedEvaluator) {
 func ExampleEnhancedErrorUsage() {
 	// Create an enhanced evaluator
 	evaluator := NewEnhancedEvaluator("example.crl", "x = y + z")
-	
+
 	// Set position
 	evaluator.setPosition(1, 5)
-	
+
 	// Create an enhanced error
 	err := evaluator.newEnhancedError("identifier not found: %s", "y")
-	
+
 	// Add suggestions
 	err.AddSuggestion(
 		"Define the variable",
@@ -256,7 +252,7 @@ func ExampleEnhancedErrorUsage() {
 			Description: "Add: y = value",
 		},
 	)
-	
+
 	// Print the error
 	PrintEnhancedError(err)
 }
@@ -269,17 +265,17 @@ func MigrateToEnhancedError(obj object.Object, sourceCode, filename string, line
 	if enhanced := extractEnhancedError(obj); enhanced != nil {
 		return enhanced
 	}
-	
+
 	// If it's a basic error, upgrade it
 	if basicErr, ok := obj.(*object.Error); ok {
 		return UpgradeExistingError(basicErr, sourceCode, filename, line, column)
 	}
-	
+
 	// If it's an error with trace, upgrade it
 	if traceErr, ok := obj.(*object.ErrorWithTrace); ok {
 		return UpgradeExistingError(traceErr, sourceCode, filename, line, column)
 	}
-	
+
 	// Not an error, return as-is
 	return obj
 }

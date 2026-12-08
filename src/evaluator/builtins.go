@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -99,13 +100,13 @@ var builtins = map[string]*object.Builtin{
 				fmt.Println()
 				return &object.None{}
 			}
-			
+
 			// Build the output string from all arguments
 			var parts []string
 			for _, arg := range args {
 				parts = append(parts, arg.Inspect())
 			}
-			
+
 			// Join with spaces and print with newline (default behavior)
 			output := strings.Join(parts, " ")
 			fmt.Println(output)
@@ -117,13 +118,13 @@ var builtins = map[string]*object.Builtin{
 			if len(args) == 0 {
 				return &object.None{}
 			}
-			
+
 			// Build the output string from all arguments
 			var parts []string
 			for _, arg := range args {
 				parts = append(parts, arg.Inspect())
 			}
-			
+
 			// Join with spaces and print without newline
 			output := strings.Join(parts, " ")
 			fmt.Print(output)
@@ -136,11 +137,11 @@ var builtins = map[string]*object.Builtin{
 				fmt.Println()
 				return &object.None{}
 			}
-			
+
 			// Default end character is newline
 			endChar := "\n"
 			printArgs := args
-			
+
 			// Check if the first argument is a hash/map containing end specification
 			if len(args) > 0 {
 				if hash, ok := args[0].(*object.Hash); ok {
@@ -151,7 +152,7 @@ var builtins = map[string]*object.Builtin{
 							endChar = endStr
 						}
 					}
-					
+
 					// Look for "values" key in the hash for the actual values to print
 					valuesKey := &object.String{Value: "values"}
 					if valuesPair, exists := hash.Pairs[valuesKey.HashKey()]; exists {
@@ -167,13 +168,13 @@ var builtins = map[string]*object.Builtin{
 					}
 				}
 			}
-			
+
 			// Build the output string from print arguments
 			var parts []string
 			for _, arg := range printArgs {
 				parts = append(parts, arg.Inspect())
 			}
-			
+
 			// Join with spaces and print with specified end character
 			output := strings.Join(parts, " ")
 			fmt.Print(output + endChar)
@@ -222,7 +223,7 @@ var builtins = map[string]*object.Builtin{
 			}
 
 			obj := args[0]
-			
+
 			// Use getObjectTypeString to get proper type names for instances
 			switch o := obj.(type) {
 			case *object.Instance:
@@ -262,7 +263,7 @@ var builtins = map[string]*object.Builtin{
 			if len(args) != 1 {
 				return newError("wrong number of arguments. got=%d, want=1", len(args))
 			}
-			
+
 			// Unwrap Instance objects to get the underlying primitive
 			arg := args[0]
 			if instance, ok := arg.(*object.Instance); ok {
@@ -270,7 +271,7 @@ var builtins = map[string]*object.Builtin{
 					arg = value
 				}
 			}
-			
+
 			switch typedArg := arg.(type) {
 			case *object.String:
 				value, err := strconv.Atoi(typedArg.Value)
@@ -292,7 +293,7 @@ var builtins = map[string]*object.Builtin{
 			if len(args) != 1 {
 				return newError("wrong number of arguments. got=%d, want=1", len(args))
 			}
-			
+
 			// Unwrap Instance objects to get the underlying primitive
 			arg := args[0]
 			if instance, ok := arg.(*object.Instance); ok {
@@ -300,7 +301,7 @@ var builtins = map[string]*object.Builtin{
 					arg = value
 				}
 			}
-			
+
 			switch typedArg := arg.(type) {
 			case *object.String:
 				value, err := strconv.Atoi(typedArg.Value)
@@ -323,7 +324,7 @@ var builtins = map[string]*object.Builtin{
 			if len(args) != 1 {
 				return newError("wrong number of arguments. got=%d, want=1", len(args))
 			}
-			
+
 			// Unwrap Instance objects to get the underlying primitive
 			arg := args[0]
 			if instance, ok := arg.(*object.Instance); ok {
@@ -331,7 +332,7 @@ var builtins = map[string]*object.Builtin{
 					arg = value
 				}
 			}
-			
+
 			switch typedArg := arg.(type) {
 			case *object.String:
 				value, err := strconv.ParseFloat(typedArg.Value, 64)
@@ -353,7 +354,7 @@ var builtins = map[string]*object.Builtin{
 			if len(args) != 1 {
 				return newError("wrong number of arguments. got=%d, want=1", len(args))
 			}
-			
+
 			// For Instance objects, try to get the underlying primitive value first
 			arg := args[0]
 			if instance, ok := arg.(*object.Instance); ok {
@@ -363,7 +364,7 @@ var builtins = map[string]*object.Builtin{
 					return wrapPrimitiveForBuiltin(primitive)
 				}
 			}
-			
+
 			// Fallback to using Inspect() on the object directly
 			primitive := &object.String{Value: arg.Inspect()}
 			// Create a String instance that supports method calls like .lower()
@@ -608,7 +609,7 @@ var builtins = map[string]*object.Builtin{
 			}
 
 			var elements []object.Object
-			
+
 			switch arg := args[0].(type) {
 			case *object.Array:
 				elements = arg.Elements
@@ -661,7 +662,7 @@ var builtins = map[string]*object.Builtin{
 			default:
 				return newError("enumerate expects an array or string, got %s", args[0].Type())
 			}
-			
+
 			var enumerated []object.Object
 			for i, elem := range elements {
 				tuple := &object.Tuple{
@@ -891,7 +892,7 @@ var builtins = map[string]*object.Builtin{
 			}
 
 			// Parse as JSON (similar to httpParseJSON)
-			var data interface{}
+			var data any
 			if err := json.Unmarshal([]byte(hashStr), &data); err != nil {
 				// Return a more helpful error message
 				return newError("parseHash: failed to parse string as JSON object: %s", err)
@@ -899,12 +900,12 @@ var builtins = map[string]*object.Builtin{
 
 			// Convert JSON data to Carrion object
 			result := jsonToCarrionObject(data)
-			
+
 			// Ensure result is a hash
 			if hash, ok := result.(*object.Hash); ok {
 				return hash
 			}
-			
+
 			return newError("parseHash: input must be a JSON object (dictionary/hashmap), got %s", result.Type())
 		},
 	},
@@ -913,33 +914,19 @@ var builtins = map[string]*object.Builtin{
 // Add OS module functions to builtins when module is loaded
 func init() {
 	// Merge OS module functions into builtins
-	for name, builtin := range modules.OSBuiltins {
-		builtins[name] = builtin
-	}
+	maps.Copy(builtins, modules.OSBuiltins)
 	// Merge File module functions into builtins
-	for name, builtin := range modules.FileBuiltins {
-		builtins[name] = builtin
-	}
+	maps.Copy(builtins, modules.FileBuiltins)
 	// Merge Encoding module functions into builtins
-	for name, builtin := range modules.EncodingBuiltins {
-		builtins[name] = builtin
-	}
+	maps.Copy(builtins, modules.EncodingBuiltins)
 	// Merge Sockets module functions into builtins
-	for name, builtin := range modules.SocketsModule {
-		builtins[name] = builtin
-	}
+	maps.Copy(builtins, modules.SocketsModule)
 	// Merge HTTP module functions into builtins
-	for name, builtin := range modules.HttpModule {
-		builtins[name] = builtin
-	}
+	maps.Copy(builtins, modules.HttpModule)
 	// Merge Excel module functions into builtins
-	for name, builtin := range modules.ExcelBuiltins {
-		builtins[name] = builtin
-	}
+	maps.Copy(builtins, modules.ExcelBuiltins)
 	// Merge Parser module functions into builtins
-	for name, builtin := range modules.ParserBuiltins {
-		builtins[name] = builtin
-	}
+	maps.Copy(builtins, modules.ParserBuiltins)
 }
 
 // Global reference to the stdlib environment
@@ -1018,7 +1005,7 @@ func extractIntegerValue(obj object.Object) (int64, error) {
 }
 
 // jsonToCarrionObject converts JSON data to Carrion objects
-func jsonToCarrionObject(data interface{}) object.Object {
+func jsonToCarrionObject(data any) object.Object {
 	switch v := data.(type) {
 	case nil:
 		return &object.None{}
@@ -1035,13 +1022,13 @@ func jsonToCarrionObject(data interface{}) object.Object {
 		return &object.Float{Value: v}
 	case string:
 		return &object.String{Value: v}
-	case []interface{}:
+	case []any:
 		elements := make([]object.Object, len(v))
 		for i, elem := range v {
 			elements[i] = jsonToCarrionObject(elem)
 		}
 		return &object.Array{Elements: elements}
-	case map[string]interface{}:
+	case map[string]any:
 		result := &object.Hash{
 			Pairs: make(map[object.HashKey]object.HashPair),
 		}
@@ -1061,8 +1048,6 @@ func jsonToCarrionObject(data interface{}) object.Object {
 // GetBuiltins returns a copy of the built-ins map for external access
 func GetBuiltins() map[string]*object.Builtin {
 	result := make(map[string]*object.Builtin)
-	for name, builtin := range builtins {
-		result[name] = builtin
-	}
+	maps.Copy(result, builtins)
 	return result
 }

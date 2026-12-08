@@ -1,5 +1,7 @@
 package object
 
+import "maps"
+
 import "github.com/javanhut/TheCarrionLanguage/src/debug"
 
 // environment.go
@@ -50,27 +52,23 @@ func (e *Environment) GetOuter() *Environment {
 // Clone creates a deep copy of the environment to prevent shared references
 func (e *Environment) Clone() *Environment {
 	clone := NewEnvironment()
-	
+
 	// Copy all variables from this environment
-	for name, obj := range e.store {
-		clone.store[name] = obj
-	}
-	
+	maps.Copy(clone.store, e.store)
+
 	// Copy global variable markers
-	for name, isGlobal := range e.globalVars {
-		clone.globalVars[name] = isGlobal
-	}
-	
+	maps.Copy(clone.globalVars, e.globalVars)
+
 	// Recursively clone the outer environment if it exists
 	if e.outer != nil {
 		clone.outer = e.outer.Clone()
 	}
-	
+
 	// Copy debug config if present
 	if e.debugConfig != nil {
 		clone.debugConfig = e.debugConfig
 	}
-	
+
 	return clone
 }
 
@@ -125,8 +123,6 @@ func (e *Environment) SetWithGlobalCheck(name string, val Object) Object {
 // GetStore returns a copy of the environment's store for external access
 func (e *Environment) GetStore() map[string]Object {
 	result := make(map[string]Object)
-	for name, obj := range e.store {
-		result[name] = obj
-	}
+	maps.Copy(result, e.store)
 	return result
 }

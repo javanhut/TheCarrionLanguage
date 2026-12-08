@@ -314,4 +314,3 @@ func confirm(prompt string) (bool, error) {
 	line = strings.ToLower(strings.TrimSpace(line))
 	return line == "y" || line == "yes", nil
 }
-

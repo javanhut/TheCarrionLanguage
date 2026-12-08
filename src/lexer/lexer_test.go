@@ -146,7 +146,7 @@ func TestIndentationTabsOnly(t *testing.T) {
 // TestIndentationMixedInSameLine tests that mixing tabs and spaces in the same line produces an error
 func TestIndentationMixedInSameLine(t *testing.T) {
 	// Mix of tab and spaces on the same indentation line
-	input := "spell test():\n\t x = 1"  // tab followed by space
+	input := "spell test():\n\t x = 1" // tab followed by space
 
 	l := New(input)
 
@@ -172,7 +172,7 @@ func TestIndentationMixedInSameLine(t *testing.T) {
 // TestIndentationSpacesThenTabs tests that using spaces first then tabs produces an error
 func TestIndentationSpacesThenTabs(t *testing.T) {
 	// First use spaces, then use tabs
-	input := "spell test():\n    x = 1\n\ty = 2"  // 4 spaces, then tab
+	input := "spell test():\n    x = 1\n\ty = 2" // 4 spaces, then tab
 
 	l := New(input)
 
@@ -204,7 +204,7 @@ func TestIndentationSpacesThenTabs(t *testing.T) {
 // TestIndentationTabsThenSpaces tests that using tabs first then spaces produces an error
 func TestIndentationTabsThenSpaces(t *testing.T) {
 	// First use tabs, then use spaces
-	input := "spell test():\n\tx = 1\n    y = 2"  // tab, then 4 spaces
+	input := "spell test():\n\tx = 1\n    y = 2" // tab, then 4 spaces
 
 	l := New(input)
 
