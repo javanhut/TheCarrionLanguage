@@ -16,10 +16,10 @@ print("time_grim.now():", current_ts)
 time_grim.sleep(0.1)
 print("time_grim.sleep() worked")
 
-date_parts = time_grim.date()
-print("time_grim.date():", date_parts)
+date_parts = time_grim.get_date()
+print("time_grim.get_date():", date_parts)
 
-formatted = time_grim.format(current_ts)
-print("time_grim.format():", formatted)
+formatted = time_grim.format_time(current_ts)
+print("time_grim.format_time():", formatted)
 
 print("\n=== Original grimoire methods test complete ===")

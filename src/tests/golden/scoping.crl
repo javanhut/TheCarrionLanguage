@@ -1,0 +1,71 @@
+# Closures, nonlocal, globals, and method scope.
+spell make_counter():
+    count = 0
+    spell inc():
+        nonlocal count
+        count += 1
+        return count
+    return inc
+c = make_counter()
+c()
+c()
+print("counter:", c())
+
+spell broken():
+    count = 0
+    spell inc():
+        count += 1
+    inc()
+attempt:
+    broken()
+ensnare (NameError) as e:
+    print("rebinding outer without nonlocal is a NameError")
+
+total = 0
+spell add(n):
+    global total
+    total += n
+add(5)
+add(7)
+print("global total:", total)
+
+limit = 10
+spell lim(x = limit):
+    return x
+spell shadow():
+    limit = 99
+    return lim()
+print("default evaluated in definition scope:", shadow())
+
+late = 1
+grim Reader:
+    spell read():
+        return late
+    spell helper_call():
+        return helper(4)
+spell helper(v):
+    return v * 10
+late = 2
+r = Reader()
+print("methods see current globals:", r.read(), r.helper_call())
+
+grim Animal:
+    init(name):
+        self.name = name
+grim Dog(Animal):
+    spell speak():
+        return self.name + " says woof"
+print(Dog("Rex").speak())
+
+value = 5
+name = "a global"
+grim Plain:
+    spell f():
+        return 1
+plain = Plain()
+print("globals are not instance attributes:", plain == 5)
+attempt:
+    print(plain.name)
+ensnare (AttributeError):
+    print("plain.name is an AttributeError")
+print("Time().now() is a", type(Time().now()))

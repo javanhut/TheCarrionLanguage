@@ -1,0 +1,13 @@
+for round in range(5):
+    diverge d:
+        x = 1 // 0
+    diverge c:
+        x = [][1]
+    diverge b:
+        x = nope
+    diverge a:
+        x = {}["k"]
+    attempt:
+        converge
+    ensnare as e:
+        print(round, e.type)

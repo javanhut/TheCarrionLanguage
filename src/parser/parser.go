@@ -11,18 +11,24 @@ import (
 	"github.com/javanhut/TheCarrionLanguage/src/token"
 )
 
+// Precedence, lowest to highest. Mirrors Python's table.
 const (
-	_      int = iota
-	LOWEST int = iota
+	_ int = iota
+	LOWEST
 	ASSIGN
+	TERNARY // a if cond else b
 	LOGICAL_OR
 	LOGICAL_AND
-	EQUALS
-	COMPARSION
-	LESSGREATER
+	LOGICAL_NOT
+	COMPARE // == != < > <= >= in, not in
+	BIT_OR
+	BIT_XOR
+	BIT_AND
+	SHIFT
 	SUM
 	PRODUCT
-	PREFIX
+	PREFIX // unary - ~ !
+	POWER  // ** (right-associative, binds tighter than unary minus on its left)
 	CALL
 	POSTFIX
 	INDEX
@@ -34,35 +40,38 @@ var precedences = map[token.TokenType]int{
 	token.DECREMENT:       ASSIGN,
 	token.MULTASSGN:       ASSIGN,
 	token.DIVASSGN:        ASSIGN,
-	token.EQ:              EQUALS,
-	token.NOT_EQ:          EQUALS,
-	token.LT:              LESSGREATER,
-	token.GT:              LESSGREATER,
-	token.LE:              LESSGREATER,
-	token.GE:              LESSGREATER,
-	token.PLUS:            SUM,
-	token.MINUS:           SUM,
-	token.SLASH:           PRODUCT,
-	token.INTDIV:          PRODUCT,
-	token.ASTERISK:        PRODUCT,
-	token.MOD:             PRODUCT,
-	token.EXPONENT:        PRODUCT,
-	token.PLUS_INCREMENT:  POSTFIX,
-	token.MINUS_DECREMENT: POSTFIX,
-	token.LPAREN:          CALL,
-	token.DOT:             CALL,
-	token.LBRACK:          INDEX,
+	token.UNPACK:          ASSIGN,
+	token.INTDIVASSGN:     ASSIGN,
+	token.MODASSGN:        ASSIGN,
+	token.POWASSGN:        ASSIGN,
+	token.IF:              TERNARY,
 	token.OR:              LOGICAL_OR,
 	token.AND:             LOGICAL_AND,
-	token.IN:              COMPARSION,
-	token.NOT_IN:          COMPARSION,
-
-	token.LSHIFT:    6,
-	token.RSHIFT:    6,
-	token.AMPERSAND: 5,
-	token.XOR:       4,
-	token.PIPE:      3,
-	token.UNPACK:    ASSIGN, // Same precedence as assignment
+	token.EQ:              COMPARE,
+	token.NOT_EQ:          COMPARE,
+	token.LT:              COMPARE,
+	token.GT:              COMPARE,
+	token.LE:              COMPARE,
+	token.GE:              COMPARE,
+	token.IN:              COMPARE,
+	token.NOT_IN:          COMPARE,
+	token.PIPE:            BIT_OR,
+	token.XOR:             BIT_XOR,
+	token.AMPERSAND:       BIT_AND,
+	token.LSHIFT:          SHIFT,
+	token.RSHIFT:          SHIFT,
+	token.PLUS:            SUM,
+	token.MINUS:           SUM,
+	token.ASTERISK:        PRODUCT,
+	token.SLASH:           PRODUCT,
+	token.INTDIV:          PRODUCT,
+	token.MOD:             PRODUCT,
+	token.EXPONENT:        POWER,
+	token.LPAREN:          CALL,
+	token.DOT:             CALL,
+	token.PLUS_INCREMENT:  POSTFIX,
+	token.MINUS_DECREMENT: POSTFIX,
+	token.LBRACK:          INDEX,
 }
 
 type (
@@ -143,6 +152,10 @@ func New(l *lexer.Lexer) *Parser {
 	p.registerPrefix(token.DEDENT, func() ast.Expression { return nil })
 	p.registerPrefix(token.EOF, func() ast.Expression { return nil })
 	p.registerPrefix(token.INDENT_ERROR, func() ast.Expression { return nil })
+	p.registerPrefix(token.ILLEGAL, func() ast.Expression {
+		p.addErrorWithToken(fmt.Sprintf("illegal token: %s", p.currToken.Literal), p.currToken)
+		return nil
+	})
 	// OTHERWISE is handled as part of if-statement parsing, not as a prefix expression
 	p.registerPrefix(token.ENSNARE, func() ast.Expression { return nil })
 	p.registerPrefix(token.AS, func() ast.Expression { return nil })
@@ -180,6 +193,10 @@ func New(l *lexer.Lexer) *Parser {
 	p.registerInfix(token.INCREMENT, p.parseInfixExpression)
 	p.registerInfix(token.DECREMENT, p.parseInfixExpression)
 	p.registerInfix(token.MULTASSGN, p.parseInfixExpression)
+	p.registerInfix(token.INTDIVASSGN, p.parseInfixExpression)
+	p.registerInfix(token.MODASSGN, p.parseInfixExpression)
+	p.registerInfix(token.POWASSGN, p.parseInfixExpression)
+	p.registerInfix(token.IF, p.parseConditionalExpression)
 	p.registerInfix(token.DIVASSGN, p.parseInfixExpression)
 	p.registerInfix(token.LBRACK, p.parseIndexExpression)
 	p.registerInfix(token.DOT, p.parseDotExpression)
@@ -689,17 +706,26 @@ func (p *Parser) parseAttemptStatement() ast.Statement {
 		p.nextToken() // ENSNARE
 		clause := &ast.EnsnareClause{Token: p.currToken}
 
-		// Optional condition in parentheses
+		// Optional error type: "ensnare (ValueError)" or "ensnare ValueError"
 		if p.peekTokenIs(token.LPAREN) {
 			p.nextToken() // consume '('
 			p.nextToken() // move to the content
-
-			// Parse as condition expression (identifiers like TypeError are treated as expressions)
 			clause.Condition = p.parseExpression(LOWEST)
-
 			if !p.expectPeek(token.RPAREN) {
 				return nil
 			}
+		} else if !p.peekTokenIs(token.COLON) && !p.peekTokenIs(token.AS) {
+			p.nextToken()
+			clause.Condition = p.parseExpression(LOWEST)
+		}
+
+		// Optional binding: "ensnare ValueError as err" / "ensnare as err"
+		if p.peekTokenIs(token.AS) {
+			p.nextToken()
+			if !p.expectPeek(token.IDENT) {
+				return nil
+			}
+			clause.Alias = &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal}
 		}
 
 		// Expect ':'
@@ -811,110 +837,36 @@ func (p *Parser) parseMatchStatement() ast.Statement {
 
 	stmt.Cases = []*ast.CaseClause{}
 
-	for p.peekTokenIs(token.CASE) {
+	// Arms: "case <expr>:", "case _:" and a bare "_:" default.
+	for p.peekTokenIs(token.CASE) || p.peekTokenIs(token.UNDERSCORE) {
 		p.nextToken()
 		caseClause := &ast.CaseClause{Token: p.currToken}
-
-		p.nextToken()
-
-		// Check if this is a wildcard case (case _:)
-		if p.currTokenIs(token.UNDERSCORE) {
-			// This is a wildcard case, treat it as default
+		if p.currTokenIs(token.CASE) {
+			p.nextToken()
+		}
+		isDefault := p.currTokenIs(token.UNDERSCORE)
+		if isDefault {
 			caseClause.Condition = &ast.WildcardExpression{Token: p.currToken}
-
-			if !p.expectPeek(token.COLON) {
-				return nil
-			}
-
-			if p.peekTokenIs(token.NEWLINE) {
-				p.nextToken()
-				if p.peekTokenIs(token.INDENT) {
-					p.nextToken()
-					caseClause.Body = p.parseBlockStatement()
-				} else {
-					caseClause.Body = &ast.BlockStatement{
-						Token:      p.currToken,
-						Statements: []ast.Statement{p.parseStatement()},
-					}
-				}
-			} else {
-				p.nextToken()
-				caseClause.Body = &ast.BlockStatement{
-					Token:      p.currToken,
-					Statements: []ast.Statement{p.parseStatement()},
-				}
-			}
-
-			// Set this as the default case instead of adding to regular cases
+		} else {
+			caseClause.Condition = p.parseExpression(LOWEST)
+		}
+		if !p.expectPeek(token.COLON) {
+			return nil
+		}
+		caseClause.Body = p.parseBody()
+		if isDefault {
 			stmt.Default = caseClause
-			continue
-		}
-
-		caseClause.Condition = p.parseExpression(LOWEST)
-
-		if !p.expectPeek(token.COLON) {
-			return nil
-		}
-
-		if p.peekTokenIs(token.NEWLINE) {
-			p.nextToken()
-			if p.peekTokenIs(token.INDENT) {
-				p.nextToken()
-				caseClause.Body = p.parseBlockStatement()
-			} else {
-				caseClause.Body = &ast.BlockStatement{
-					Token:      p.currToken,
-					Statements: []ast.Statement{p.parseStatement()},
-				}
-			}
 		} else {
-			p.nextToken()
-			caseClause.Body = &ast.BlockStatement{
-				Token:      p.currToken,
-				Statements: []ast.Statement{p.parseStatement()},
-			}
+			stmt.Cases = append(stmt.Cases, caseClause)
 		}
-
-		stmt.Cases = append(stmt.Cases, caseClause)
 	}
 
-	// After parsing all cases, we may be positioned at a DEDENT token
-	// that closed the last case block. We need to consume it before
-	// checking for a default case, otherwise it will be interpreted
-	// as closing the parent block (method/grimoire body).
+	// The DEDENT closing the last arm's block belongs to this statement;
+	// consume it so it is not read as closing the enclosing block.
 	if p.currTokenIs(token.DEDENT) {
-		p.nextToken() // Consume the DEDENT
-	}
-
-	if p.peekTokenIs(token.UNDERSCORE) {
 		p.nextToken()
-		defaultClause := &ast.CaseClause{Token: p.currToken}
-
-		if !p.expectPeek(token.COLON) {
-			return nil
-		}
-
-		if p.peekTokenIs(token.NEWLINE) {
-			p.nextToken()
-			if p.peekTokenIs(token.INDENT) {
-				p.nextToken()
-				defaultClause.Body = p.parseBlockStatement()
-			} else {
-				defaultClause.Body = &ast.BlockStatement{
-					Token:      p.currToken,
-					Statements: []ast.Statement{p.parseStatement()},
-				}
-			}
-		} else {
-			p.nextToken()
-			defaultClause.Body = &ast.BlockStatement{
-				Token:      p.currToken,
-				Statements: []ast.Statement{p.parseStatement()},
-			}
-		}
-
-		stmt.Default = defaultClause
 	}
+
 	if len(p.controlStack) > 0 {
 		p.controlStack = p.controlStack[:len(p.controlStack)-1]
 	}
@@ -988,6 +940,9 @@ func (p *Parser) parseParenExpression() ast.Expression {
 
 		for p.peekTokenIs(token.COMMA) {
 			p.nextToken()
+			if p.peekTokenIs(token.RPAREN) { // (1,) and trailing commas
+				break
+			}
 			p.nextToken()
 			nextExpr := p.parseExpression(LOWEST)
 			if nextExpr != nil {
@@ -1065,6 +1020,7 @@ func (p *Parser) parseHashLiteral() ast.Expression {
 		}
 
 		hash.Pairs[key] = value
+		hash.Keys = append(hash.Keys, key)
 
 		// Check what comes after the value
 		if p.peekTokenIs(token.COMMA) {
@@ -1094,7 +1050,7 @@ func (p *Parser) parseTupleLiteral() ast.Expression {
 
 func (p *Parser) parseFloatLiteral() ast.Expression {
 	lit := &ast.FloatLiteral{Token: p.currToken}
-	value, err := strconv.ParseFloat(p.currToken.Literal, 64)
+	value, err := strconv.ParseFloat(strings.ReplaceAll(p.currToken.Literal, "_", ""), 64)
 	if err != nil {
 		msg := fmt.Sprintf("could not parse %q as float", p.currToken.Literal)
 		p.errors = append(p.errors, msg)
@@ -1104,51 +1060,44 @@ func (p *Parser) parseFloatLiteral() ast.Expression {
 	return lit
 }
 
+// parseIndexExpression parses x[i] and the slices x[a:b] and x[a:b:c], where
+// every slice part is optional.
 func (p *Parser) parseIndexExpression(left ast.Expression) ast.Expression {
 	tok := p.currToken
+	var parts [3]ast.Expression
+	colons := 0
 	p.nextToken()
-
-	// Check if this is a slice expression by looking for colon
-	if p.currTokenIs(token.COLON) {
-		// This is a slice starting with :
-		sliceExp := &ast.SliceExpression{Token: tok, Left: left, Start: nil}
-		p.nextToken()
-		if !p.currTokenIs(token.RBRACK) {
-			sliceExp.End = p.parseExpression(LOWEST)
-		}
-		if !p.currTokenIs(token.RBRACK) {
-			if !p.expectPeek(token.RBRACK) {
+	for !p.currTokenIs(token.RBRACK) {
+		switch {
+		case p.currTokenIs(token.EOF):
+			p.errors = append(p.errors, fmt.Sprintf("line %d: unclosed '['", tok.Line))
+			return nil
+		case p.currTokenIs(token.COLON):
+			if colons++; colons > 2 {
+				p.errors = append(p.errors, fmt.Sprintf("line %d: a slice takes at most start:stop:step", tok.Line))
 				return nil
 			}
-		}
-		return sliceExp
-	}
-
-	// Parse the first expression
-	firstExp := p.parseExpression(LOWEST)
-
-	// Check if there's a colon after the first expression (slice)
-	if p.peekTokenIs(token.COLON) {
-		sliceExp := &ast.SliceExpression{Token: tok, Left: left, Start: firstExp}
-		p.nextToken() // consume the colon
-		p.nextToken() // move to next token after colon
-		if !p.currTokenIs(token.RBRACK) {
-			sliceExp.End = p.parseExpression(LOWEST)
-		}
-		if !p.currTokenIs(token.RBRACK) {
-			if !p.expectPeek(token.RBRACK) {
+			p.nextToken()
+		case parts[colons] != nil:
+			p.peekError(token.RBRACK)
+			return nil
+		default:
+			parts[colons] = p.parseExpression(LOWEST)
+			if !p.peekTokenIs(token.COLON) && !p.peekTokenIs(token.RBRACK) {
+				p.peekError(token.RBRACK)
 				return nil
 			}
+			p.nextToken()
 		}
-		return sliceExp
 	}
-
-	// Regular index expression
-	exp := &ast.IndexExpression{Token: tok, Left: left, Index: firstExp}
-	if !p.expectPeek(token.RBRACK) {
-		return nil
+	if colons == 0 {
+		if parts[0] == nil {
+			p.errors = append(p.errors, fmt.Sprintf("line %d: empty index []", tok.Line))
+			return nil
+		}
+		return &ast.IndexExpression{Token: tok, Left: left, Index: parts[0]}
 	}
-	return exp
+	return &ast.SliceExpression{Token: tok, Left: left, Start: parts[0], End: parts[1], Step: parts[2]}
 }
 
 func (p *Parser) parseExpressionList(end token.TokenType) []ast.Expression {
@@ -1161,6 +1110,9 @@ func (p *Parser) parseExpressionList(end token.TokenType) []ast.Expression {
 	list = append(list, p.parseExpression(LOWEST))
 	for p.peekTokenIs(token.COMMA) {
 		p.nextToken()
+		if p.peekTokenIs(end) { // trailing comma
+			break
+		}
 		p.nextToken()
 		list = append(list, p.parseExpression(LOWEST))
 	}
@@ -1318,6 +1270,8 @@ func (p *Parser) parseStatement() ast.Statement {
 		return p.parseCheckStatement()
 	case token.GLOBAL:
 		return p.parseGlobalStatement()
+	case token.NONLOCAL:
+		return &ast.NonlocalStatement{Token: p.currToken, Names: p.parseNameList()}
 	case token.AUTOCLOSE:
 		return p.parseWithStatement()
 	}
@@ -1589,8 +1543,13 @@ func (p *Parser) parsePrefixExpression() ast.Expression {
 		Operator: p.currToken.Literal,
 	}
 
+	// "not" binds looser than comparisons: not a == b means not (a == b).
+	precedence := PREFIX
+	if expression.Operator == "not" {
+		precedence = LOGICAL_NOT
+	}
 	p.nextToken()
-	expression.Right = p.parseExpression(PREFIX)
+	expression.Right = p.parseExpression(precedence)
 
 	return expression
 }
@@ -1603,6 +1562,9 @@ func (p *Parser) parseInfixExpression(left ast.Expression) ast.Expression {
 	}
 
 	precedence := p.currPrecedence()
+	if expression.Operator == "**" {
+		precedence-- // right-associative: 2 ** 3 ** 2 == 2 ** 9
+	}
 	p.nextToken()
 	expression.Right = p.parseExpression(precedence)
 	if expression.Right == nil {
@@ -1839,6 +1801,9 @@ func (p *Parser) parseCallArguments() []ast.Expression {
 
 	for p.peekTokenIs(token.COMMA) {
 		p.nextToken()
+		if p.peekTokenIs(token.RPAREN) { // trailing comma
+			break
+		}
 		p.nextToken()
 		args = append(args, p.parseCallArgument())
 	}
@@ -1937,21 +1902,8 @@ func (p *Parser) parseForStatement() ast.Statement {
 		return nil
 	}
 
-	// --- Parse the loop body ---
-	if p.peekTokenIs(token.NEWLINE) {
-		p.nextToken()
-		if p.peekTokenIs(token.INDENT) {
-			p.nextToken() // Move to INDENT token
-			p.nextToken() // Move past INDENT to first statement token
-			fs.Body = p.parseBlockStatement()
-		}
-	} else {
-		p.nextToken()
-		fs.Body = &ast.BlockStatement{
-			Token:      p.currToken,
-			Statements: []ast.Statement{p.parseStatement()},
-		}
-	}
+	fs.Body = p.parseBody()
+	fs.Alternative = p.parseLoopElse()
 
 	if len(p.controlStack) > 0 {
 		p.controlStack = p.controlStack[:len(p.controlStack)-1]
@@ -2017,58 +1969,9 @@ func (p *Parser) parseFunctionDefinition() ast.Statement {
 		return nil
 	}
 
-	// Keep track of the line where the colon is (before advancing)
-	colonLine := p.currToken.Line
-
-	p.nextToken()
-
-	// Parse function body - handle both single-line and multi-line functions
-	if p.currTokenIs(token.NEWLINE) {
-		if p.peekTokenIs(token.INDENT) {
-			p.nextToken() // Move to INDENT token
-			p.nextToken() // Move past INDENT to first statement token
-			stmt.Body = p.parseBlockStatement()
-		} else {
-			singleStmt := p.parseStatement()
-			stmt.Body = &ast.BlockStatement{
-				Token:      p.currToken,
-				Statements: []ast.Statement{singleStmt},
-			}
-		}
-	} else {
-		// Either single-line function or multi-line without NEWLINE token
-		stmt.Body = &ast.BlockStatement{Token: p.currToken, Statements: []ast.Statement{}}
-
-		// Check if we're on the same line as the colon (single-line function)
-		if p.currToken.Line == colonLine {
-			// Single-line function
-			singleStmt := p.parseStatement()
-			if singleStmt != nil {
-				stmt.Body.Statements = append(stmt.Body.Statements, singleStmt)
-			}
-		} else {
-			// Multi-line function - parse until we see clear end markers
-			for !p.currTokenIs(token.EOF) {
-				// Stop at column 1 on a different line (top-level statement)
-				if p.currToken.Column <= 1 && p.currToken.Line > colonLine {
-					break
-				}
-
-				// Parse statement
-				s := p.parseStatement()
-				if s != nil {
-					stmt.Body.Statements = append(stmt.Body.Statements, s)
-				}
-
-				// Check if next token is at top level
-				if p.peekToken.Column <= 1 || p.peekTokenIs(token.EOF) {
-					break
-				}
-
-				p.nextToken()
-			}
-		}
-	}
+	// Same-line body (spell f(): return 1) or an indented block; anything
+	// else is "expected an indented block", never the next top-level line.
+	stmt.Body = p.parseBody()
 
 	if len(stmt.Body.Statements) > 0 {
 		if exprStmt, ok := stmt.Body.Statements[0].(*ast.ExpressionStatement); ok {
@@ -2099,78 +2002,62 @@ func (p *Parser) parseFunctionParameters() []ast.Expression {
 		p.nextToken()
 		return parameters
 	}
-
 	p.nextToken()
-
-	param := &ast.Parameter{
-		Name: &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal},
+	for {
+		param := p.parseParameter()
+		if param == nil {
+			return []ast.Expression{}
+		}
+		parameters = append(parameters, param)
+		if !p.peekTokenIs(token.COMMA) {
+			break
+		}
+		p.nextToken()
+		if p.peekTokenIs(token.RPAREN) { // trailing comma
+			break
+		}
+		p.nextToken()
 	}
+	if !p.expectPeek(token.RPAREN) {
+		return []ast.Expression{}
+	}
+	return parameters
+}
+
+// parseParameter parses one of: name, *name, name: Type, name = default.
+// Plain names stay bare identifiers; anything richer becomes an ast.Parameter.
+func (p *Parser) parseParameter() ast.Expression {
+	param := &ast.Parameter{}
+	if p.currTokenIs(token.ASTERISK) {
+		param.Variadic = true
+		p.nextToken()
+	}
+	if !p.currTokenIs(token.IDENT) && !p.currTokenIs(token.SELF) {
+		p.addErrorWithToken(fmt.Sprintf("expected parameter name, got %s", p.currToken.Type), p.currToken)
+		return nil
+	}
+	param.Name = &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal}
 
 	if p.peekTokenIs(token.COLON) {
 		p.nextToken()
 		if !p.expectPeek(token.IDENT) {
-			// Error already added by expectPeek, return empty slice
-			return []ast.Expression{}
+			return nil
 		}
-		param.TypeHint = &ast.Identifier{
-			Token: p.currToken,
-			Value: p.currToken.Literal,
-		}
+		param.TypeHint = &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal}
 	}
-
 	if p.peekTokenIs(token.ASSIGN) {
+		if param.Variadic {
+			p.addErrorWithToken("variadic parameter cannot have a default value", p.peekToken)
+			return nil
+		}
 		p.nextToken()
 		p.nextToken()
 		param.DefaultValue = p.parseExpression(LOWEST)
 	}
-
-	// Append identifier for simple params, otherwise full Parameter node
-	if param.TypeHint == nil && param.DefaultValue == nil {
-		parameters = append(parameters, param.Name)
-	} else {
-		parameters = append(parameters, param)
+	if !param.Variadic && param.TypeHint == nil && param.DefaultValue == nil {
+		return param.Name
 	}
-
-	for p.peekTokenIs(token.COMMA) {
-		p.nextToken()
-		p.nextToken()
-
-		param := &ast.Parameter{
-			Name: &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal},
-		}
-
-		if p.peekTokenIs(token.COLON) {
-			p.nextToken()
-			if !p.expectPeek(token.IDENT) {
-				// Error already added by expectPeek, return empty slice
-				return []ast.Expression{}
-			}
-			param.TypeHint = &ast.Identifier{
-				Token: p.currToken,
-				Value: p.currToken.Literal,
-			}
-		}
-
-		if p.peekTokenIs(token.ASSIGN) {
-			p.nextToken()
-			p.nextToken()
-			param.DefaultValue = p.parseExpression(LOWEST)
-		}
-
-		// Append identifier for simple params, otherwise full Parameter node
-		if param.TypeHint == nil && param.DefaultValue == nil {
-			parameters = append(parameters, param.Name)
-		} else {
-			parameters = append(parameters, param)
-		}
-	}
-
-	if !p.expectPeek(token.RPAREN) {
-		// Error already added by expectPeek, return empty slice
-		return []ast.Expression{}
-	}
-
-	return parameters
+	return param
 }
 
 func (p *Parser) parseWhileStatement() ast.Statement {
@@ -2216,6 +2103,7 @@ func (p *Parser) parseWhileStatement() ast.Statement {
 	} else {
 		stmt.Body = p.parseBlockStatement()
 	}
+	stmt.Alternative = p.parseLoopElse()
 	if len(p.controlStack) > 0 {
 		p.controlStack = p.controlStack[:len(p.controlStack)-1]
 	}
@@ -2445,6 +2333,11 @@ func (p *Parser) parseStringInterpolationLiteral() ast.Expression {
 	for i < len(raw) {
 		ch := raw[i]
 
+		if ch == 0 && i+1 < len(raw) && raw[i+1] == '$' { // lexer marks an escaped \$
+			currentText.WriteByte('$')
+			i += 2
+			continue
+		}
 		if ch == '$' && i+1 < len(raw) && raw[i+1] == '{' {
 			if currentText.Len() > 0 {
 				si.Parts = append(si.Parts, &ast.StringText{Value: currentText.String()})
@@ -2587,25 +2480,22 @@ func isDigit(ch byte) bool {
 }
 
 func (p *Parser) parseGlobalStatement() ast.Statement {
-	stmt := &ast.GlobalStatement{Token: p.currToken}
+	return &ast.GlobalStatement{Token: p.currToken, Names: p.parseNameList()}
+}
 
-	if !p.expectPeek(token.IDENT) {
-		return nil
-	}
-
-	name := &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal}
-	stmt.Names = []*ast.Identifier{name}
-
-	for p.peekTokenIs(token.COMMA) {
-		p.nextToken()
+// parseNameList parses "a, b, c" after a global/nonlocal keyword.
+func (p *Parser) parseNameList() []*ast.Identifier {
+	var names []*ast.Identifier
+	for {
 		if !p.expectPeek(token.IDENT) {
-			return nil
+			return names
 		}
-		name := &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal}
-		stmt.Names = append(stmt.Names, name)
+		names = append(names, &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal})
+		if !p.peekTokenIs(token.COMMA) {
+			return names
+		}
+		p.nextToken()
 	}
-
-	return stmt
 }
 
 func (p *Parser) parseWithStatement() ast.Statement {
@@ -2619,16 +2509,14 @@ func (p *Parser) parseWithStatement() ast.Statement {
 	// Parse the expression (e.g., open("file.txt", "r"))
 	stmt.Expression = p.parseExpression(LOWEST)
 
-	// Expect 'as'
-	if !p.expectPeek(token.AS) {
-		return nil
+	// Optional "as name": `autoclose lock:` needs no binding.
+	if p.peekTokenIs(token.AS) {
+		p.nextToken()
+		if !p.expectPeek(token.IDENT) {
+			return nil
+		}
+		stmt.Variable = &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal}
 	}
-
-	// Parse the variable name
-	if !p.expectPeek(token.IDENT) {
-		return nil
-	}
-	stmt.Variable = &ast.Identifier{Token: p.currToken, Value: p.currToken.Literal}
 
 	// Expect colon
 	if !p.expectPeek(token.COLON) {
@@ -2670,4 +2558,46 @@ func (p *Parser) parseUnpackStatement(left ast.Expression) *ast.UnpackStatement 
 	stmt.Value = p.parseExpression(LOWEST)
 
 	return stmt
+}
+
+// parseBody parses what follows a block-opening ':' (currToken): either an
+// indented block, or a single statement on the same line.
+func (p *Parser) parseBody() *ast.BlockStatement {
+	if p.peekTokenIs(token.NEWLINE) {
+		p.nextToken()
+		if !p.peekTokenIs(token.INDENT) {
+			p.addErrorWithToken("expected an indented block", p.peekToken)
+			return &ast.BlockStatement{Token: p.currToken}
+		}
+		p.nextToken() // INDENT
+		p.nextToken() // first statement
+		return p.parseBlockStatement()
+	}
+	p.nextToken()
+	return &ast.BlockStatement{Token: p.currToken, Statements: []ast.Statement{p.parseStatement()}}
+}
+
+// parseLoopElse parses an optional "else:" clause after a for or while body.
+func (p *Parser) parseLoopElse() *ast.BlockStatement {
+	if !p.peekTokenIs(token.ELSE) {
+		return nil
+	}
+	p.nextToken()
+	if !p.expectPeek(token.COLON) {
+		return nil
+	}
+	return p.parseBody()
+}
+
+// parseConditionalExpression parses "consequence if condition else alternative".
+func (p *Parser) parseConditionalExpression(consequence ast.Expression) ast.Expression {
+	expr := &ast.ConditionalExpression{Token: p.currToken, Consequence: consequence}
+	p.nextToken()
+	expr.Condition = p.parseExpression(TERNARY)
+	if !p.expectPeek(token.ELSE) {
+		return nil
+	}
+	p.nextToken()
+	expr.Alternative = p.parseExpression(TERNARY - 1) // right-associative
+	return expr
 }

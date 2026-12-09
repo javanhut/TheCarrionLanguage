@@ -515,7 +515,7 @@ var SocketsModule = map[string]*object.Builtin{
 				return &object.Error{Message: fmt.Sprintf("failed to close socket: %v", err)}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -689,7 +689,7 @@ var SocketsModule = map[string]*object.Builtin{
 			routeKey := strings.ToUpper(method) + ":" + path
 			webSocket.Routes[routeKey] = handler
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -717,7 +717,7 @@ var SocketsModule = map[string]*object.Builtin{
 			// Block until server shuts down
 			<-webSocket.ShutdownChan
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -750,7 +750,7 @@ var SocketsModule = map[string]*object.Builtin{
 			// Set the document root
 			webSocket.DocumentRoot = documentRoot
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 }
@@ -1008,17 +1008,17 @@ func startWebServer(address string, timeout time.Duration) object.Object {
 
 		// Add method
 		methodKey := &object.String{Value: "method"}
-		requestHash.Pairs[methodKey.HashKey()] = object.HashPair{
+		requestHash.Set(methodKey.HashKey(), object.HashPair{
 			Key:   methodKey,
 			Value: &object.String{Value: r.Method},
-		}
+		})
 
 		// Add path
 		pathKey := &object.String{Value: "path"}
-		requestHash.Pairs[pathKey.HashKey()] = object.HashPair{
+		requestHash.Set(pathKey.HashKey(), object.HashPair{
 			Key:   pathKey,
 			Value: &object.String{Value: r.URL.Path},
-		}
+		})
 
 		// Add headers
 		headersHash := &object.Hash{
@@ -1028,16 +1028,16 @@ func startWebServer(address string, timeout time.Duration) object.Object {
 			headerKey := &object.String{Value: headerName}
 			// Join multiple header values with comma (HTTP spec)
 			headerValue := &object.String{Value: strings.Join(headerValues, ", ")}
-			headersHash.Pairs[headerKey.HashKey()] = object.HashPair{
+			headersHash.Set(headerKey.HashKey(), object.HashPair{
 				Key:   headerKey,
 				Value: headerValue,
-			}
+			})
 		}
 		headersKey := &object.String{Value: "headers"}
-		requestHash.Pairs[headersKey.HashKey()] = object.HashPair{
+		requestHash.Set(headersKey.HashKey(), object.HashPair{
 			Key:   headersKey,
 			Value: headersHash,
-		}
+		})
 
 		// Add query parameters
 		queryHash := &object.Hash{
@@ -1048,25 +1048,25 @@ func startWebServer(address string, timeout time.Duration) object.Object {
 			paramKey := &object.String{Value: paramName}
 			// Join multiple parameter values with comma
 			paramValue := &object.String{Value: strings.Join(paramValues, ", ")}
-			queryHash.Pairs[paramKey.HashKey()] = object.HashPair{
+			queryHash.Set(paramKey.HashKey(), object.HashPair{
 				Key:   paramKey,
 				Value: paramValue,
-			}
+			})
 		}
 		queryKey := &object.String{Value: "query"}
-		requestHash.Pairs[queryKey.HashKey()] = object.HashPair{
+		requestHash.Set(queryKey.HashKey(), object.HashPair{
 			Key:   queryKey,
 			Value: queryHash,
-		}
+		})
 
 		// Add request body
 		bodyBytes, err := io.ReadAll(r.Body)
 		if err == nil && len(bodyBytes) > 0 {
 			bodyKey := &object.String{Value: "body"}
-			requestHash.Pairs[bodyKey.HashKey()] = object.HashPair{
+			requestHash.Set(bodyKey.HashKey(), object.HashPair{
 				Key:   bodyKey,
 				Value: &object.String{Value: string(bodyBytes)},
-			}
+			})
 		}
 		r.Body.Close()
 
@@ -1093,7 +1093,7 @@ func startWebServer(address string, timeout time.Duration) object.Object {
 			headersKey := &object.String{Value: "headers"}
 			if headersPair, exists := responseHash.Pairs[headersKey.HashKey()]; exists {
 				if headersHash, ok := headersPair.Value.(*object.Hash); ok {
-					for _, pair := range headersHash.Pairs {
+					for _, pair := range headersHash.OrderedPairs() {
 						if keyStr, ok := pair.Key.(*object.String); ok {
 							if valStr, ok := pair.Value.(*object.String); ok {
 								w.Header().Set(keyStr.Value, valStr.Value)
@@ -1323,16 +1323,16 @@ func receiveDataFrom(socket any, bufferSize int64) object.Object {
 		}
 
 		dataKey := &object.String{Value: "data"}
-		result.Pairs[dataKey.HashKey()] = object.HashPair{
+		result.Set(dataKey.HashKey(), object.HashPair{
 			Key:   dataKey,
 			Value: &object.String{Value: string(buffer[:n])},
-		}
+		})
 
 		senderKey := &object.String{Value: "sender"}
-		result.Pairs[senderKey.HashKey()] = object.HashPair{
+		result.Set(senderKey.HashKey(), object.HashPair{
 			Key:   senderKey,
 			Value: &object.String{Value: addr.String()},
-		}
+		})
 
 		return result
 
@@ -1530,7 +1530,7 @@ func setSocketTimeout(socket any, timeout time.Duration) object.Object {
 		return &object.Error{Message: "unsupported socket type for timeout operation"}
 	}
 
-	return &object.None{}
+	return object.NONE
 }
 
 func getSocketInfo(socket any) object.Object {
@@ -1580,22 +1580,22 @@ func getSocketInfo(socket any) object.Object {
 	}
 
 	typeKey := &object.String{Value: "type"}
-	result.Pairs[typeKey.HashKey()] = object.HashPair{
+	result.Set(typeKey.HashKey(), object.HashPair{
 		Key:   typeKey,
 		Value: &object.String{Value: socketType},
-	}
+	})
 
 	addressKey := &object.String{Value: "address"}
-	result.Pairs[addressKey.HashKey()] = object.HashPair{
+	result.Set(addressKey.HashKey(), object.HashPair{
 		Key:   addressKey,
 		Value: &object.String{Value: address},
-	}
+	})
 
 	timeoutKey := &object.String{Value: "timeout"}
-	result.Pairs[timeoutKey.HashKey()] = object.HashPair{
+	result.Set(timeoutKey.HashKey(), object.HashPair{
 		Key:   timeoutKey,
 		Value: &object.Integer{Value: int64(timeout.Seconds())},
-	}
+	})
 
 	return result
 }

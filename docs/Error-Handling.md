@@ -7,13 +7,13 @@ Carrion provides a comprehensive error handling system with magical terminology 
 ### Attempt-Ensnare-Resolve Structure
 ```python
 attempt:
-    // Risky code that might fail
+    # Risky code that might fail
 ensnare (ErrorType):
-    // Handle specific error type
+    # Handle specific error type
 ensnare:
-    // Handle any other error
+    # Handle any other error
 resolve:
-    // Code that always runs (finally block)
+    # Code that always runs (finally block)
 ```
 
 ## Basic Error Handling
@@ -55,7 +55,7 @@ ensnare (FileNotFoundError):
 ensnare:
     print("Error processing file!")
 resolve:
-    // This always runs
+    # This always runs
     if file is not None:
         print("Cleanup completed")
 ```
@@ -71,7 +71,7 @@ spell validate_age(age):
         raise Error("Validation", "Age seems unrealistic")
     return True
 
-// Usage
+# Usage
 attempt:
     validate_age(-5)
 ensnare (Error):
@@ -80,21 +80,21 @@ ensnare (Error):
 
 ### Custom Error Types
 ```python
-// Create custom error objects
+# Create custom error objects
 ValidationError = Error("ValidationError", "Input validation failed")
 NetworkError = Error("NetworkError", "Network operation failed")
 
 spell connect_to_server(url):
-    if not url.startswith("http"):
+    if not url.starts_with("http"):
         raise ValidationError
     
-    // Simulate network connection
+    # Simulate network connection
     if url == "http://broken-server.com":
         raise NetworkError
     
     return "Connected successfully"
 
-// Usage
+# Usage
 attempt:
     result = connect_to_server("invalid-url")
 ensnare (ValidationError):
@@ -109,30 +109,34 @@ ensnare (NetworkError):
 ```python
 attempt:
     risky_operation()
-ensnare (error):
-    print(f"Error type: {type(error)}")
+ensnare as error:
+    print(f"Error type: {error.type}")
     print(f"Error message: {error.message}")
-    // Handle based on error details
+    # Handle based on error details
 ```
+
+`error.type` is the class name (`"KeyError"`) and `error.message` is the
+text alone (`"'b'"`), as with Python's `type(e).__name__` and `str(e)`. The
+uncaught-error report shows both as `KeyError: 'b'`.
 
 ### Nested Error Handling
 ```python
 spell process_user_data(user_data):
     attempt:
-        // Validate data structure
+        # Validate data structure
         attempt:
             validate_structure(user_data)
         ensnare (ValidationError):
             print("Data structure validation failed")
             raise Error("Processing", "Invalid data structure")
         
-        // Process individual fields
+        # Process individual fields
         for field in user_data:
             attempt:
                 process_field(field)
             ensnare:
                 print(f"Warning: Failed to process field {field}")
-                skip  // Continue with next field
+                skip  # Continue with next field
     
     ensnare (Error):
         print("Critical error in data processing")
@@ -161,7 +165,7 @@ spell connect_with_retry(url, max_attempts = 3):
                 print("Max retry attempts reached")
                 raise Error("Connection", "Failed to connect after retries")
 
-// Usage
+# Usage
 attempt:
     connection = connect_with_retry("http://unreliable-server.com")
     print("Successfully connected!")
@@ -176,7 +180,7 @@ ensnare:
 spell safe_divide(a, b):
     """Safely divide two numbers with error handling."""
     attempt:
-        if type(a) not in ["INTEGER", "FLOAT"] or type(b) not in ["INTEGER", "FLOAT"]:
+        if type(a) not in ["Integer", "Float"] or type(b) not in ["Integer", "Float"]:
             raise Error("TypeError", "Arguments must be numbers")
         
         if b == 0:
@@ -188,11 +192,11 @@ spell safe_divide(a, b):
         print(f"Division error: {error.message}")
         return None
 
-// Usage
+# Usage
 results = [
-    safe_divide(10, 2),    // → 5.0
-    safe_divide(10, 0),    // → None (with error message)
-    safe_divide("10", 2),  // → None (with error message)
+    safe_divide(10, 2),    # → 5.0
+    safe_divide(10, 0),    # → None (with error message)
+    safe_divide("10", 2),  # → None (with error message)
 ]
 
 for result in results:
@@ -213,11 +217,11 @@ spell read_config_file(filename):
         if len(content) == 0:
             raise Error("EmptyFile", "Configuration file is empty")
         
-        return parse_config(content)  // May also raise errors
+        return parse_config(content)  # May also raise errors
     
     ensnare:
         print(f"Failed to read config: {error.message}")
-        raise  // Re-raise the error
+        raise  # Re-raise the error
 
 spell initialize_application():
     """Initialize app with error handling."""
@@ -231,7 +235,7 @@ spell initialize_application():
         print("Application initialization failed")
         return False
 
-// Usage
+# Usage
 if not initialize_application():
     print("Cannot start application")
     exit(1)
@@ -253,7 +257,7 @@ grim BankAccount:
         
         ensnare:
             print(f"Account creation failed: {error.message}")
-            raise  // Re-raise to prevent invalid object creation
+            raise  # Re-raise to prevent invalid object creation
     
     spell withdraw(amount):
         attempt:
@@ -284,7 +288,7 @@ grim BankAccount:
             print(f"Deposit failed: {error.message}")
             return False
 
-// Usage
+# Usage
 attempt:
     account = BankAccount("12345", 1000)
     
@@ -327,12 +331,12 @@ grim Rectangle(Shape):
     spell area():
         return self.width * self.height
 
-// Usage
+# Usage
 attempt:
     rect = Rectangle(5, 3)
     print(f"Area: {rect.area()}")
     
-    invalid_rect = Rectangle(-5, 3)  // Will raise error
+    invalid_rect = Rectangle(-5, 3)  # Will raise error
     
 ensnare:
     print("Shape creation or calculation failed")
@@ -344,16 +348,16 @@ ensnare:
 ```python
 spell factorial(n):
     check(n >= 0, "Factorial is not defined for negative numbers")
-    check(type(n) == "INTEGER", "Factorial requires an integer argument")
+    check(type(n) == "Integer", "Factorial requires an integer argument")
     
     if n <= 1:
         return 1
     return n * factorial(n - 1)
 
-// Usage
+# Usage
 attempt:
-    result = factorial(5)    // ✓ Works fine
-    result = factorial(-3)   // ✗ Triggers check error
+    result = factorial(5)    # ✓ Works fine
+    result = factorial(-3)   # ✗ Triggers check error
 ensnare:
     print("Factorial calculation failed")
 ```
@@ -369,12 +373,12 @@ spell debug_assert(condition, message):
 spell process_array(arr):
     debug_assert(arr is not None, "Array cannot be None")
     debug_assert(len(arr) > 0, "Array cannot be empty")
-    debug_assert(type(arr) == "ARRAY", "Input must be an array")
+    debug_assert(type(arr) == "Array", "Input must be an array")
     
-    // Process array safely
+    # Process array safely
     total = 0
     for item in arr:
-        debug_assert(type(item) in ["INTEGER", "FLOAT"], "Array items must be numbers")
+        debug_assert(type(item) in ["Integer", "Float"], "Array items must be numbers")
         total += item
     
     return total
@@ -384,7 +388,7 @@ spell process_array(arr):
 
 ### Specific Error Messages
 ```python
-// Good: Specific, actionable error messages
+# Good: Specific, actionable error messages
 spell parse_user_input(input_string):
     if input_string is None:
         raise Error("InvalidInput", "Input cannot be None")
@@ -413,7 +417,7 @@ spell load_user_preferences():
     ensnare:
         print("Could not load user preferences, using defaults")
     
-    // Return default preferences
+    # Return default preferences
     return {
         "theme": "light",
         "language": "en",
@@ -454,7 +458,7 @@ spell process_large_file(filename):
         return None
     
     resolve:
-        // Cleanup always happens
+        # Cleanup always happens
         if file is not None:
             print("File processing cleanup completed")
 ```

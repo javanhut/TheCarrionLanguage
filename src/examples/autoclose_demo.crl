@@ -9,7 +9,7 @@ print("=== Autoclose Statement Examples ===")
 
 # Example 1: Basic file reading with autoclose
 print("\n1. Reading a file with autoclose:")
-autoclose open("../docs/README.md", "r") as file:
+autoclose open("../../docs/README.md", "r") as file:
     content = file.read()
     lines = content.split("\n")
     print(f"File has {len(lines)} lines")

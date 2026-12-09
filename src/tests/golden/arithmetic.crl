@@ -1,0 +1,25 @@
+# Numeric semantics follow Python: true division, floored // and %, exact ints.
+print(7 / 2, 6 / 3, -7 // 2, 7 // -2, -7 % 3, 7 % -3)
+print(2 ** 10, 2 ** -1, 2 ** 3 ** 2, -2 ** 2, 3 ** 39)
+print(1 + 2.5, 7.5 // 2, -7.5 % 2, 1 == 1.0, 0.1 + 0.2)
+print(0xff, 0b101, 0o17, 1_000_000, .5, 1., 2e3)
+print(not 1 == 2, 1 < 2 and 2 < 3, 5 & 3 | 8, 1 << 4, -16 >> 2)
+print(10 - 2 - 3, 100 / 10 / 5, 2 * 3 + 4 * 5)
+x = 7
+x //= 2
+y = 7
+y %= 3
+z = 2
+z **= 5
+w = 10
+w /= 4
+print(x, y, z, w)
+attempt:
+    big = 9223372036854775807 + 1
+ensnare (OverflowError) as e:
+    print("overflow:", e.type)
+attempt:
+    n = 1 // 0
+ensnare (ZeroDivisionError):
+    print("zero division caught")
+print(0 if 0 else "zero is falsy", "x" if 0.0 else "0.0 is falsy")

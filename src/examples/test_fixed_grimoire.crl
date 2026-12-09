@@ -36,17 +36,17 @@ print("time_grim.format_timestamp() custom:", formatted_ts_custom)
 
 # Test 3: Duration Creation
 print("\n3. Duration Creation:")
-dur_sec = time_grim.seconds(30)
-print("time_grim.seconds(30):", type(dur_sec))
+dur_sec = time_grim.create_seconds(30)
+print("time_grim.create_seconds(30):", type(dur_sec))
 
-dur_min = time_grim.minutes(5)
-print("time_grim.minutes(5):", type(dur_min))
+dur_min = time_grim.create_minutes(5)
+print("time_grim.create_minutes(5):", type(dur_min))
 
-dur_hr = time_grim.hours(2)
-print("time_grim.hours(2):", type(dur_hr))
+dur_hr = time_grim.create_hours(2)
+print("time_grim.create_hours(2):", type(dur_hr))
 
-dur_ms = time_grim.milliseconds(500)
-print("time_grim.milliseconds(500):", type(dur_ms))
+dur_ms = time_grim.create_milliseconds(500)
+print("time_grim.create_milliseconds(500):", type(dur_ms))
 
 # Test 4: Duration Conversion
 print("\n4. Duration Conversion:")
@@ -67,35 +67,35 @@ print("\n5. Unix Operations:")
 time_obj = time_grim.from_unix(current_ts)
 print("time_grim.from_unix():", type(time_obj))
 
-unix_back = time_grim.unix(time_obj)
-print("time_grim.unix():", unix_back)
+unix_back = time_grim.to_unix(time_obj)
+print("time_grim.to_unix():", unix_back)
 
 nano_obj = time_grim.from_unix_nano(current_nano)
 print("time_grim.from_unix_nano():", type(nano_obj))
 
-unix_nano_back = time_grim.unix_nano(nano_obj)
-print("time_grim.unix_nano():", unix_nano_back)
+unix_nano_back = time_grim.to_unix_nano(nano_obj)
+print("time_grim.to_unix_nano():", unix_nano_back)
 
 # Test 6: Date Operations
 print("\n6. Date Operations:")
-date_current = time_grim.date_current()
-print("time_grim.date_current():", date_current)
+date_current = time_grim.get_date()
+print("time_grim.get_date():", date_current)
 
-date_from_ts = time_grim.date_from_timestamp(current_ts)
-print("time_grim.date_from_timestamp():", date_from_ts)
+date_from_ts = time_grim.get_date_from_timestamp(current_ts)
+print("time_grim.get_date_from_timestamp():", date_from_ts)
 
-date_from_time = time_grim.date_from_time(time_obj)
-print("time_grim.date_from_time():", date_from_time)
+date_from_time = time_grim.get_date_from_time(time_obj)
+print("time_grim.get_date_from_time():", date_from_time)
 
 # Test component functions
 print("\nComponent functions:")
-print("time_grim.year():", time_grim.year(time_obj))
-print("time_grim.month():", time_grim.month(time_obj))
-print("time_grim.day():", time_grim.day(time_obj))
-print("time_grim.weekday():", time_grim.weekday(time_obj))
-print("time_grim.hour():", time_grim.hour(time_obj))
-print("time_grim.minute():", time_grim.minute(time_obj))
-print("time_grim.second():", time_grim.second(time_obj))
+print("time_grim.get_year():", time_grim.get_year(time_obj))
+print("time_grim.get_month():", time_grim.get_month(time_obj))
+print("time_grim.get_day():", time_grim.get_day(time_obj))
+print("time_grim.get_weekday():", time_grim.get_weekday(time_obj))
+print("time_grim.get_hour():", time_grim.get_hour(time_obj))
+print("time_grim.get_minute():", time_grim.get_minute(time_obj))
+print("time_grim.get_second():", time_grim.get_second(time_obj))
 
 # Test 7: Duration Calculations
 print("\n7. Duration Calculations:")
@@ -127,15 +127,15 @@ print("time_grim.diff_times():", type(diff_times))
 
 # Test 8: Time Comparison
 print("\n8. Time Comparison:")
-is_before = time_grim.before(time_obj, future_time_obj)
-print("time_grim.before():", is_before)
+is_before = time_grim.is_before(time_obj, future_time_obj)
+print("time_grim.is_before():", is_before)
 
-is_after = time_grim.after(future_time_obj, time_obj)
-print("time_grim.after():", is_after)
+is_after = time_grim.is_after(future_time_obj, time_obj)
+print("time_grim.is_after():", is_after)
 
 same_time_obj = time_grim.from_unix(current_ts)
-is_equal = time_grim.equal(time_obj, same_time_obj)
-print("time_grim.equal():", is_equal)
+is_equal = time_grim.is_equal(time_obj, same_time_obj)
+print("time_grim.is_equal():", is_equal)
 
 # Test 9: Timezone Operations
 print("\n9. Timezone Operations:")

@@ -30,11 +30,11 @@ func TestEvalIntegerExpression(t *testing.T) {
 		{"5 * 2 + 10", 20},
 		{"5 + 2 * 10", 25},
 		{"20 + 2 * -10", 0},
-		{"50 / 2 * 2 + 10", 60},
+		{"50 // 2 * 2 + 10", 60},
 		{"2 * (5 + 10)", 30},
 		{"3 * 3 * 3 + 10", 37},
 		{"3 * (3 * 3) + 10", 37},
-		{"(5 + 10 * 2 + 15 / 3) * 2 + -10", 50},
+		{"(5 + 10 * 2 + 15 // 3) * 2 + -10", 50},
 		{"10 % 3", 1},
 	}
 	for _, tt := range tests {
@@ -442,7 +442,7 @@ factorial(5)
 func TestHashLiterals(t *testing.T) {
 	// Fix the hash syntax - make it a single line to avoid formatting issues
 	input := `two = "two"
-{"one": 10 - 9, two: 1 + 1, "thr" + "ee": 6 / 2, 4: 4, True: 5, False: 6}`
+{"one": 10 - 9, two: 1 + 1, "thr" + "ee": 6 // 2, 4: 4, True: 5, False: 6}`
 
 	evaluated := testEval(input)
 	result, ok := evaluated.(*object.Hash)
@@ -480,7 +480,7 @@ func TestHashIndexExpressions(t *testing.T) {
 		},
 		{
 			`{"foo": 5}["bar"]`,
-			nil,
+			"KeyError: 'bar'",
 		},
 		{
 			`key = "foo" {"foo": 5}[key]`,
@@ -488,7 +488,7 @@ func TestHashIndexExpressions(t *testing.T) {
 		},
 		{
 			`{}["foo"]`,
-			nil,
+			"KeyError: 'foo'",
 		},
 		{
 			`{5: 5}[5]`,
@@ -505,11 +505,13 @@ func TestHashIndexExpressions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		evaluated := testEval(tt.input)
-		integer, ok := tt.expected.(int)
-		if ok {
-			testIntegerObject(t, evaluated, int64(integer))
-		} else {
-			testNoneObject(t, evaluated)
+		switch want := tt.expected.(type) {
+		case int:
+			testIntegerObject(t, evaluated, int64(want))
+		case string: // a missing key raises KeyError
+			if !isError(evaluated) || !strings.Contains(errorMessage(evaluated), want) {
+				t.Errorf("%s: want error containing %q, got %s", tt.input, want, evaluated.Inspect())
+			}
 		}
 	}
 }
@@ -587,7 +589,7 @@ func TestBinarySearch(t *testing.T) {
         if left > right:
             return -1
             
-        mid = (left + right) / 2
+        mid = (left + right) // 2
         mid_val = self.get(mid)
         
         if mid_val == target:
@@ -859,7 +861,9 @@ func TestIncrementDecrementOperators(t *testing.T) {
 		{"x = 5; x += 3; x", 8, "addition assignment"},
 		{"x = 10; x -= 4; x", 6, "subtraction assignment"},
 		{"x = 3; x *= 4; x", 12, "multiplication assignment"},
-		{"x = 12; x /= 3; x", 4, "division assignment"},
+		{"x = 12; x //= 3; x", 4, "floor division assignment"},
+		{"x = 7; x %= 3; x", 1, "modulo assignment"},
+		{"x = 3; x **= 3; x", 27, "power assignment"},
 		{"x = 1; ++x", 2, "pre-increment"},
 		{"x = 5; --x", 4, "pre-decrement"},
 	}
@@ -925,4 +929,28 @@ result
 	}
 
 	t.Logf("enumerate on String instance works! Got: %v", result.Inspect())
+}
+
+// The interpreter tags its own errors with their class when it creates them;
+// matching on message text is only the fallback for builtin errors.
+func TestRuntimeErrorsCarryTheirClass(t *testing.T) {
+	cases := map[string]string{
+		"1 // 0":                  "ZeroDivisionError",
+		"[1][5]":                  "IndexError",
+		"undefined_name":          "NameError",
+		"1 + \"a\"":               "TypeError",
+		"{}[\"k\"]":               "KeyError",
+		"9223372036854775807 + 1": "OverflowError",
+	}
+	for src, want := range cases {
+		et, ok := testEval(src).(*object.ErrorWithTrace)
+		if !ok {
+			t.Errorf("%s: want an ErrorWithTrace", src)
+			continue
+		}
+		got, _ := et.CustomDetails["errorType"].(*object.String)
+		if got == nil || got.Value != want {
+			t.Errorf("%s: errorType = %v, want %s", src, got, want)
+		}
+	}
 }

@@ -24,6 +24,9 @@ type Lexer struct {
 	indentStyle     byte   // 0 = unset, ' ' = spaces, '\t' = tabs
 	indentStyleLine int    // Line number (1-indexed) where indentation style was first set
 	indentError     string // Non-empty if an indentation error was detected
+
+	depth    int             // open ( [ { count; newlines and indentation are ignored inside brackets
+	prevType token.TokenType // type of the last token returned, to tell .5 from x.attr
 }
 
 func New(input string) *Lexer {
@@ -46,7 +49,19 @@ func NewWithFilename(input string, sourceFile string) *Lexer {
 	return l
 }
 
+// NextToken stamps every token with its position, so no scanning branch
+// has to remember to.
 func (l *Lexer) NextToken() token.Token {
+	line, col := l.lineIndex, l.charIndex
+	tok := l.scan()
+	if tok.Line == 0 {
+		tok.Line, tok.Column, tok.Filename = line+1, col+1, l.sourceFile
+	}
+	l.prevType = tok.Type
+	return tok
+}
+
+func (l *Lexer) scan() token.Token {
 	// First check if there are queued tokens to return
 	if len(l.tokenQueue) > 0 {
 		token := l.tokenQueue[0]
@@ -72,6 +87,9 @@ func (l *Lexer) NextToken() token.Token {
 	// Handle indentation changes at the start of a new line, but be selective about tokens
 	if l.charIndex == 0 && !l.indentResolved {
 		l.indentResolved = true
+		if l.depth > 0 { // continuation line inside brackets: indentation is meaningless
+			return l.NextToken()
+		}
 		newIndent, indentErr := l.measureIndent(l.currLine)
 		if indentErr != "" {
 			return token.Token{
@@ -94,6 +112,9 @@ func (l *Lexer) NextToken() token.Token {
 	// Generate NEWLINE token at end of line
 	if l.charIndex >= len(l.currLine) {
 		l.advanceLine()
+		if l.depth > 0 {
+			return l.NextToken()
+		}
 		// Return NEWLINE token for explicit line break
 		return l.newToken(token.NEWLINE, "")
 	}
@@ -163,6 +184,10 @@ func (l *Lexer) NextToken() token.Token {
 			l.charIndex += 2
 			return token.Token{Type: token.MULTASSGN, Literal: "*="}
 		} else if l.peekChar() == '*' {
+			if l.peekCharAt(2) == '=' {
+				l.charIndex += 3
+				return token.Token{Type: token.POWASSGN, Literal: "**="}
+			}
 			l.charIndex += 2
 			return token.Token{Type: token.EXPONENT, Literal: "**"}
 		}
@@ -184,7 +209,10 @@ func (l *Lexer) NextToken() token.Token {
 			l.charIndex += 2
 			return token.Token{Type: token.DIVASSGN, Literal: "/="}
 		} else if next == '/' {
-			// Always treat // as integer division operator
+			if l.peekCharAt(2) == '=' {
+				l.charIndex += 3
+				return token.Token{Type: token.INTDIVASSGN, Literal: "//="}
+			}
 			l.charIndex += 2
 			return token.Token{Type: token.INTDIV, Literal: "//"}
 		} else if next == '*' {
@@ -195,6 +223,10 @@ func (l *Lexer) NextToken() token.Token {
 		return l.newToken(token.SLASH, "/")
 
 	case '%':
+		if l.peekChar() == '=' {
+			l.charIndex += 2
+			return token.Token{Type: token.MODASSGN, Literal: "%="}
+		}
 		l.charIndex++
 		return l.newToken(token.MOD, "%")
 
@@ -252,29 +284,44 @@ func (l *Lexer) NextToken() token.Token {
 		return l.newToken(token.SEMICOLON, ";")
 	case '(':
 		l.charIndex++
+		l.depth++
 		return l.newToken(token.LPAREN, "(")
 
 	case ')':
 		l.charIndex++
+		if l.depth > 0 {
+			l.depth--
+		}
 		return l.newToken(token.RPAREN, ")")
 
 	case '[':
 		l.charIndex++
+		l.depth++
 		return l.newToken(token.LBRACK, "[")
 
 	case ']':
 		l.charIndex++
+		if l.depth > 0 {
+			l.depth--
+		}
 		return l.newToken(token.RBRACK, "]")
 
 	case '{':
 		l.charIndex++
+		l.depth++
 		return l.newToken(token.LBRACE, "{")
 
 	case '}':
 		l.charIndex++
+		if l.depth > 0 {
+			l.depth--
+		}
 		return l.newToken(token.RBRACE, "}")
 
 	case '.':
+		if isDigit(l.peekChar()) && !endsOperand(l.prevType) {
+			return l.readNumber() // .5
+		}
 		if l.peekChar() == '.' {
 			l.charIndex += 2
 			return l.newToken(token.DOTDOT, "..")
@@ -681,9 +728,16 @@ func (l *Lexer) readString() token.Token {
 			Literal: sb.String(),
 		}
 	} else {
+		startCol := l.charIndex
 		for {
 			if l.charIndex >= len(l.currLine) {
-				break
+				return token.Token{
+					Type:     token.ILLEGAL,
+					Literal:  "unterminated string literal",
+					Filename: l.sourceFile,
+					Line:     l.lineIndex + 1,
+					Column:   startCol,
+				}
 			}
 			ch := l.currLine[l.charIndex]
 			if ch == quoteChar {
@@ -772,26 +826,64 @@ func isLetterOrDigit(ch byte) bool {
 	return isLetter(ch) || unicode.IsDigit(rune(ch))
 }
 
+// readNumber scans 42, 0x2A, 0b101, 0o52, 3.14, .5, 1., 2e10 and 1.5e-3.
 func (l *Lexer) readNumber() token.Token {
+	line := l.currLine
 	start := l.charIndex
-	isFloat := false
-	for l.charIndex < len(l.currLine) {
-		ch := l.currLine[l.charIndex]
-		if ch == '.' {
-			if isFloat {
-				break
-			}
-			isFloat = true
-		} else if !isDigit(ch) {
-			break
+	i := start
+	digits := func(ok func(byte) bool) {
+		for i < len(line) && (ok(line[i]) || line[i] == '_') {
+			i++
 		}
-		l.charIndex++
 	}
-	literal := l.currLine[start:l.charIndex]
+	at := func(j int) byte {
+		if j < len(line) {
+			return line[j]
+		}
+		return 0
+	}
+
+	if line[i] == '0' && strings.IndexByte("xXbBoO", at(i+1)) >= 0 {
+		i += 2
+		digits(func(c byte) bool { return isDigit(c) || strings.IndexByte("abcdefABCDEF", c) >= 0 })
+		l.charIndex = i
+		return token.Token{Type: token.INT, Literal: line[start:i]}
+	}
+
+	isFloat := false
+	digits(isDigit)
+	// A dot belongs to the number unless it starts ".." or an attribute name.
+	if at(i) == '.' && at(i+1) != '.' && !isLetter(at(i+1)) {
+		isFloat = true
+		i++
+		digits(isDigit)
+	}
+	if c := at(i); c == 'e' || c == 'E' {
+		j := i + 1
+		if at(j) == '+' || at(j) == '-' {
+			j++
+		}
+		if isDigit(at(j)) {
+			isFloat = true
+			i = j
+			digits(isDigit)
+		}
+	}
+	l.charIndex = i
 	if isFloat {
-		return token.Token{Type: token.FLOAT, Literal: literal}
+		return token.Token{Type: token.FLOAT, Literal: line[start:i]}
 	}
-	return token.Token{Type: token.INT, Literal: literal}
+	return token.Token{Type: token.INT, Literal: line[start:i]}
+}
+
+// endsOperand reports whether a token of this type can end an expression,
+// in which case a following "." is attribute access, not the start of .5.
+func endsOperand(t token.TokenType) bool {
+	switch t {
+	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RPAREN, token.RBRACK, token.RBRACE, token.SELF:
+		return true
+	}
+	return false
 }
 
 func (l *Lexer) newToken(tokenType token.TokenType, literal string) token.Token {
@@ -855,9 +947,9 @@ func (l *Lexer) readStringInterpolation() token.Token {
 					exprStr := l.currLine[exprStart:l.charIndex]
 					sb.WriteString("${" + exprStr + "}")
 					isBraceOpen = false
-					return true
 				}
 			}
+			return true // expression text is emitted once, when its brace closes
 		}
 
 		if !isBraceOpen {
@@ -877,7 +969,7 @@ func (l *Lexer) readStringInterpolation() token.Token {
 					case openingQuote:
 						sb.WriteByte(openingQuote)
 					case '$':
-						sb.WriteByte('$')
+						sb.WriteString("\x00$") // escaped: the parser emits a literal '$'
 					default:
 						sb.WriteByte(esc)
 					}

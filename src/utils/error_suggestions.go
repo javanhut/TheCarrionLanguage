@@ -178,12 +178,9 @@ var ErrorPatterns = []ErrorPattern{
 				{
 					Description: "Use method calls for object property assignment",
 				},
-				{
-					Description: "For arrays, use methods like append() or set() instead of direct indexing",
-				},
 			},
 		},
-		ContextHelp: "In Carrion, you cannot assign to expressions like function calls or array indices directly.",
+		ContextHelp: "Assignment targets are names, attributes (obj.x = 1) and indexes (arr[0] = 1).",
 	},
 
 	// Index out of bounds (with valid range info)

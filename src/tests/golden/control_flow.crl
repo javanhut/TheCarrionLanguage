@@ -1,0 +1,66 @@
+# Loops: else clauses, stop/skip, while correctness, unpacking.
+for i in [1, 2, 3]:
+    if i == 5:
+        stop
+else:
+    print("for-else runs when no stop")
+for i in [1, 2, 3]:
+    if i == 2:
+        stop
+else:
+    print("NOT REACHED")
+n = 0
+while n < 5:
+    n += 1
+    if n == 3:
+        stop
+print("while stopped at", n)
+n = 0
+while n < 3:
+    n += 1
+else:
+    print("while-else ran, n =", n)
+n = 0
+while n < 3:
+    n += 1
+    if n == 2:
+        stop
+else:
+    print("NOT REACHED")
+odds = []
+for i in range(10):
+    if i % 2 == 0:
+        skip
+    odds.append(i)
+print(odds)
+for k, v in [("a", 1), ("b", 2)]:
+    print(k, v)
+for ch in (1, 2):
+    print("tuple item", ch)
+spell first_negative(values):
+    for v in values:
+        if v < 0:
+            return v
+    else:
+        return None
+print(first_negative([3, -4, -5]), first_negative([1]))
+label = "big" if 10 > 5 else "small"
+print(label)
+grim Countdown:
+    init(start):
+        self.n = start
+    spell iter():
+        return self
+    spell next():
+        if self.n <= 0:
+            raise "StopIteration"
+        self.n -= 1
+        return self.n + 1
+for v in Countdown(3):
+    print("countdown", v)
+data = [
+    1,
+    2,
+    3,
+]
+print(len(data), data)

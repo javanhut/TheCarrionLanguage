@@ -64,9 +64,9 @@ timestamp = timeNow()
 formatted = timeFormat(timestamp)
 # Returns: STRING (e.g., "2024-01-01 12:00:00")
 
-# Note: Custom format strings have issues in current version
-# Use default format for reliable results
-basic_format = timeFormat(timestamp)
+# Custom layouts use Go's reference time, Mon Jan 2 15:04:05 2006
+date_only = timeFormat(timestamp, "2006-01-02")      # e.g. "2024-01-01"
+clock = timeFormat(timestamp, "15:04")               # e.g. "12:00"
 ```
 
 ### Duration Creation
@@ -232,7 +232,7 @@ Global convenience functions for common operations:
 
 ```carrion
 # Get current timestamp
-timestamp = now()
+timestamp = timeNow()
 
 # Sleep
 sleep(2.5)

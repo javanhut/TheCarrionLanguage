@@ -277,7 +277,7 @@ print()
 # print("Time.format_timestamp():", time_grim.format_timestamp(grim_timestamp))
 
 # # Test duration creation through grimoire
-# grim_dur = time_grim.seconds(10)
+# grim_dur = time_grim.create_seconds(10)
 # print("Time.seconds(10):", type(grim_dur))
 
 # # Test parsing through grimoire

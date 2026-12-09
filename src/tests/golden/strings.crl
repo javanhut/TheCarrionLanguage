@@ -1,0 +1,14 @@
+# Strings are indexed by character, not byte.
+s = "naïve café"
+print(len(s), s[2], s[-1], s[1:4], s[6:])
+chars = []
+for ch in "añb":
+    chars.append(ch)
+print(chars, ord("ï"))
+print("[" + "  padded\t\n".strip() + "]", "[" + "xxhixx".strip("x") + "]")
+x = 2
+name = "Ada"
+print(i"x=${x + 1}, d=${ {"a": 1}["a"] }, n=${name}!")
+print(i"literal: \${x}")
+print(f"{x * 2} and {name}")
+print("ab" * 3, "a" < "b", "abc" == "abc")

@@ -162,6 +162,7 @@ type Parameter struct {
 	Name         *Identifier
 	TypeHint     Expression
 	DefaultValue Expression
+	Variadic     bool // *name: collects remaining positional arguments into a tuple
 }
 
 func (p *Parameter) expressionNode()      {}
@@ -169,6 +170,9 @@ func (p *Parameter) TokenLiteral() string { return "Parameter" }
 
 func (p *Parameter) String() string {
 	var out strings.Builder
+	if p.Variadic {
+		out.WriteString("*")
+	}
 	out.WriteString(p.Name.String())
 
 	if p.TypeHint != nil {
@@ -221,9 +225,10 @@ func (fd *FunctionDefinition) String() string {
 }
 
 type WhileStatement struct {
-	Token     token.Token
-	Condition Expression
-	Body      *BlockStatement
+	Token       token.Token
+	Condition   Expression
+	Body        *BlockStatement
+	Alternative *BlockStatement // else: runs when the loop ends without stop
 }
 
 func (ws *WhileStatement) statementNode()       {}
@@ -554,6 +559,23 @@ func (es *ElseStatement) String() string {
 	out.WriteString("else:\n")
 	out.WriteString(es.Body.String())
 	return out.String()
+}
+
+// NonlocalStatement marks names as belonging to the nearest enclosing
+// function scope, so assignments update that binding instead of creating a local.
+type NonlocalStatement struct {
+	Token token.Token
+	Names []*Identifier
+}
+
+func (ns *NonlocalStatement) statementNode()       {}
+func (ns *NonlocalStatement) TokenLiteral() string { return ns.Token.Literal }
+func (ns *NonlocalStatement) String() string {
+	names := []string{}
+	for _, name := range ns.Names {
+		names = append(names, name.String())
+	}
+	return "nonlocal " + strings.Join(names, ", ")
 }
 
 type GlobalStatement struct {

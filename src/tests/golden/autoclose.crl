@@ -1,0 +1,12 @@
+autoclose open("autoclose_tmp.txt", "w") as f:
+    f.write("hello")
+print("closed after normal exit:", f._closed)
+attempt:
+    autoclose open("autoclose_tmp.txt", "r") as g:
+        x = 1 / 0
+ensnare (ZeroDivisionError):
+    print("closed after error:", g._closed)
+spell read_back():
+    autoclose open("autoclose_tmp.txt", "r") as h:
+        return h.read()
+print("read back:", read_back())

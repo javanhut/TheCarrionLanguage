@@ -310,7 +310,7 @@ grim String:
         # Default whitespace characters if none specified
         chars_to_strip = characters
         if characters == None or len(characters) == 0:
-            chars_to_strip = " "
+            chars_to_strip = " \t\n\r"
         
         # Find start position (skip leading chars to strip)
         start = 0

@@ -1,0 +1,17 @@
+# Module imported by import_demo.crl.
+
+grim Calculator:
+    init(name = "Calculator"):
+        self.name = name
+
+    spell add(a, b):
+        return a + b
+
+    spell multiply(a, b):
+        return a * b
+
+    spell divide(a, b):
+        return a / b
+
+spell standalone_function():
+    return "standalone function from calculator module"

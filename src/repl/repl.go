@@ -492,11 +492,7 @@ func ProcessFile(filePath string, out io.Writer, env *object.Environment) error 
 		utils.PrintAnyError(evaluated)
 		return fmt.Errorf("runtime error in file %s", filePath)
 	}
-
-	if evaluated != nil && evaluated.Type() != object.NONE_OBJ {
-		fmt.Fprintf(out, "%s\n", evaluated.Inspect())
-	}
-	return nil
+	return nil // scripts, unlike the interactive prompt, do not echo their last value
 }
 
 // tryParseAndEval attempts to parse and evaluate the input
@@ -636,9 +632,5 @@ func ProcessFileWithDebug(filePath string, out io.Writer, env *object.Environmen
 		utils.PrintAnyError(evaluated)
 		return fmt.Errorf("runtime error in file %s", filePath)
 	}
-
-	if evaluated != nil && evaluated.Type() != object.NONE_OBJ {
-		fmt.Fprintf(out, "%s\n", evaluated.Inspect())
-	}
-	return nil
+	return nil // scripts, unlike the interactive prompt, do not echo their last value
 }

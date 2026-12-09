@@ -9,19 +9,19 @@ The Munin standard library is the core collection of modules and functions for t
 ### `help()`
 Returns interactive help information about the language.
 ```python
-help()  // Shows language help and available functions
+help()  # Shows language help and available functions
 ```
 
 ### `version()`
 Returns version information for Carrion and Munin.
 ```python
-version()  // "Carrion 0.1.7, Munin Standard Library 0.1.0"
+version()  # "Carrion 0.1.7, Munin Standard Library 0.1.0"
 ```
 
 ### `modules()`
 Lists all available modules with descriptions.
 ```python
-modules()  // Shows available standard library modules
+modules()  # Shows available standard library modules
 ```
 
 ## Array Module
@@ -30,33 +30,33 @@ The Array grimoire provides comprehensive array manipulation capabilities.
 
 ### Constructor
 ```python
-Array(elements)  // Creates an array wrapper with enhanced methods
+Array(elements)  # Creates an array wrapper with enhanced methods
 ```
 
 ### Core Methods
 ```python
 arr = Array([1, 2, 3, 4, 5])
 
-// Basic operations
-arr.length()        // → 5
-arr.append(6)       // Adds 6 to the end
-arr.get(0)          // → 1 (supports negative indexing)
-arr.set(0, 10)      // Sets first element to 10
-arr.is_empty()      // → False
-arr.contains(3)     // → True
-arr.clear()         // Removes all elements
+# Basic operations
+arr.length()        # → 5
+arr.append(6)       # Adds 6 to the end
+arr.get(0)          # → 1 (supports negative indexing)
+arr.set(0, 10)      # Sets first element to 10
+arr.is_empty()      # → False
+arr.contains(3)     # → True
+arr.clear()         # Removes all elements
 
-// Search and access
-arr.index_of(3)     // → 2 (index of first occurrence)
-arr.remove(3)       // Removes first occurrence of 3
-arr.first()         // Gets first element
-arr.last()          // Gets last element
+# Search and access
+arr.index_of(3)     # → 2 (index of first occurrence)
+arr.remove(3)       # Removes first occurrence of 3
+arr.first()         # Gets first element
+arr.last()          # Gets last element
 
-// Advanced operations
-arr.slice(1, 3)     // Creates new array from range [1, 3)
-arr.reverse()       // Creates new array with reversed elements
-arr.sort()          // Creates new sorted array using bubble sort
-arr.to_string()     // Returns string representation
+# Advanced operations
+arr.slice(1, 3)     # Creates new array from range [1, 3)
+arr.reverse()       # Creates new array with reversed elements
+arr.sort()          # Creates new sorted array using bubble sort
+arr.to_string()     # Returns string representation
 ```
 
 ## String Module
@@ -65,29 +65,29 @@ The String grimoire provides comprehensive text manipulation.
 
 ### Constructor
 ```python
-String(value)  // Creates a string wrapper
+String(value)  # Creates a string wrapper
 ```
 
 ### Methods
 ```python
 s = String("Hello World")
 
-// Basic properties
-s.length()          // → 11
-s.to_string()       // → "Hello World"
+# Basic properties
+s.length()          # → 11
+s.to_string()       # → "Hello World"
 
-// Case conversion
-s.lower()           // → "hello world"
-s.upper()           // → "HELLO WORLD"
+# Case conversion
+s.lower()           # → "hello world"
+s.upper()           # → "HELLO WORLD"
 
-// Search and access
-s.find("World")     // → 6 (index of first occurrence)
-s.contains("Hello") // → True
-s.char_at(0)        // → "H" (supports negative indexing)
-s.char_at(-1)       // → "d"
+# Search and access
+s.find("World")     # → 6 (index of first occurrence)
+s.contains("Hello") # → True
+s.char_at(0)        # → "H" (supports negative indexing)
+s.char_at(-1)       # → "d"
 
-// Transformation
-s.reverse()         // → "dlroW olleH"
+# Transformation
+s.reverse()         # → "dlroW olleH"
 ```
 
 ## Integer Module
@@ -96,37 +96,37 @@ The Integer grimoire provides enhanced integer functionality.
 
 ### Constructor
 ```python
-Integer(value = 0)  // Creates an integer wrapper
+Integer(value = 0)  # Creates an integer wrapper
 ```
 
 ### Methods
 ```python
 i = Integer(42)
 
-// Number base conversions
-i.to_bin()          // → "0b101010"
-i.to_oct()          // → "0o52"  
-i.to_hex()          // → "0x2a"
+# Number base conversions
+i.to_bin()          # → "0b101010"
+i.to_oct()          # → "0o52"  
+i.to_hex()          # → "0x2a"
 
-// Mathematical operations
-i.abs()             // → 42
-i.pow(2)            // → 1764
-i.gcd(18)           // → 6 (greatest common divisor)
-i.lcm(18)           // → 126 (least common multiple)
+# Mathematical operations
+i.abs()             # → 42
+i.pow(2)            # → 1764
+i.gcd(18)           # → 6 (greatest common divisor)
+i.lcm(18)           # → 126 (least common multiple)
 
-// Utility methods
-i.is_even()         // → True
-i.is_odd()          // → False
-i.is_prime()        // → False
-i.to_string()       // → "42"
-i.to_float()        // → 42.0
+# Utility methods
+i.is_even()         # → True
+i.is_odd()          # → False
+i.is_prime()        # → False
+i.to_string()       # → "42"
+i.to_float()        # → 42.0
 ```
 
 ### Prime Number Checking
 ```python
-// Automatic primitive wrapping allows:
-print(17.is_prime())  // → True
-print(42.is_prime())  // → False
+# Automatic primitive wrapping allows:
+print(17.is_prime())  # → True
+print(42.is_prime())  # → False
 ```
 
 ## Float Module
@@ -135,34 +135,34 @@ The Float grimoire provides floating-point operations.
 
 ### Constructor
 ```python
-Float(value = 0.0)  // Creates a float wrapper
+Float(value = 0.0)  # Creates a float wrapper
 ```
 
 ### Methods
 ```python
 f = Float(3.14159)
 
-// Rounding and precision
-f.round(2)          // → 3.14
-f.floor()           // → 3
-f.ceil()            // → 4
+# Rounding and precision
+f.round(2)          # → 3.14
+f.floor()           # → 3
+f.ceil()            # → 4
 
-// Mathematical operations
-f.abs()             // Returns absolute value
-f.sqrt()            // Square root using Newton's method
-f.pow(2)            // Raises to power
-f.sin()             // Sine using Taylor series
-f.cos()             // Cosine using Taylor series
+# Mathematical operations
+f.abs()             # Returns absolute value
+f.sqrt()            # Square root using Newton's method
+f.pow(2)            # Raises to power
+f.sin()             # Sine using Taylor series
+f.cos()             # Cosine using Taylor series
 
-// Type checking
-f.is_integer()      // → False
-f.is_positive()     // → True
-f.is_negative()     // → False
-f.is_zero()         // → False
+# Type checking
+f.is_integer()      # → False
+f.is_positive()     # → True
+f.is_negative()     # → False
+f.is_zero()         # → False
 
-// Conversions
-f.to_int()          // → 3
-f.to_string()       // → "3.14159"
+# Conversions
+f.to_int()          # → 3
+f.to_string()       # → "3.14159"
 ```
 
 ## Boolean Module
@@ -171,27 +171,27 @@ The Boolean grimoire provides logical operations.
 
 ### Constructor
 ```python
-Boolean(value = False)  // Creates boolean with automatic conversion
+Boolean(value = False)  # Creates boolean with automatic conversion
 ```
 
 ### Methods
 ```python
 b = Boolean(True)
 
-// Conversions
-b.to_int()          // → 1 (False → 0)
-b.to_string()       // → "True"
+# Conversions
+b.to_int()          # → 1 (False → 0)
+b.to_string()       # → "True"
 
-// Logical operations
-b.negate()          // → False
-b.and_with(False)   // → False
-b.or_with(False)    // → True
-b.xor_with(True)    // → False
-b.implies(False)    // → False (logical implication)
+# Logical operations
+b.negate()          # → False
+b.and_with(False)   # → False
+b.or_with(False)    # → True
+b.xor_with(True)    # → False
+b.implies(False)    # → False (logical implication)
 
-// Testing
-b.is_true()         // → True
-b.is_false()        // → False
+# Testing
+b.is_true()         # → True
+b.is_false()        # → False
 ```
 
 ## File Module
@@ -203,17 +203,17 @@ The File grimoire provides comprehensive file system operations with both static
 The File grimoire provides static methods that are the preferred way to perform basic file operations:
 
 ```python
-// Read entire file content
+# Read entire file content
 content = File.read("data.txt")
 print(f"File contains: {content}")
 
-// Write content to file (overwrites existing content)
+# Write content to file (overwrites existing content)
 File.write("output.txt", "Hello from Carrion!")
 
-// Append content to existing file
+# Append content to existing file
 File.append("log.txt", "New log entry\n")
 
-// Check if file exists
+# Check if file exists
 if File.exists("config.txt"):
     config = File.read("config.txt")
     print("Config loaded")
@@ -233,19 +233,19 @@ else:
 When you need more control over file operations, use File objects with the `autoclose` statement:
 
 ```python
-// Reading files with File objects
+# Reading files with File objects
 autoclose File.open("data.txt", "r") as file:
     content = file.read_content()
     print(f"Read: {content}")
-    // file.close() called automatically
+    # file.close() called automatically
 
-// Writing files with File objects
+# Writing files with File objects
 autoclose File.open("output.txt", "w") as file:
     file.write_content("Line 1\n")
     file.write_content("Line 2\n")
     file.write_content("Line 3\n")
 
-// Appending to files with File objects
+# Appending to files with File objects
 autoclose File.open("log.txt", "a") as file:
     file.write_content("New log entry\n")
     file.write_content("Another entry\n")
@@ -278,16 +278,16 @@ autoclose File.open("log.txt", "a") as file:
 ### Complete Example
 
 ```python
-// Static methods for simple operations
+# Static methods for simple operations
 if not File.exists("users.txt"):
     File.write("users.txt", "admin\nguest\n")
 
-// File objects for complex operations
+# File objects for complex operations
 autoclose File.open("users.txt", "a") as userfile:
     userfile.write_content("newuser\n")
     userfile.write_content("testuser\n")
 
-// Read and process
+# Read and process
 users = File.read("users.txt")
 for user in users.split("\n"):
     if user.strip():
@@ -297,14 +297,14 @@ for user in users.split("\n"):
 ### Error Handling with Files
 
 ```python
-// Error handling with static methods
+# Error handling with static methods
 attempt:
     content = File.read("missing_file.txt")
     print(content)
 ensnare:
     print("Could not read file")
 
-// Error handling with file objects
+# Error handling with file objects
 attempt:
     autoclose File.open("sensitive_file.txt", "r") as file:
         data = file.read_content()
@@ -320,35 +320,35 @@ The OS grimoire provides a comprehensive interface to operating system services 
 ### Directory Operations
 
 ```python
-// Get current working directory
+# Get current working directory
 current_dir = OS.cwd()
 print(f"Working in: {current_dir}")
 
-// Change to different directory
+# Change to different directory
 OS.chdir("/home/user/projects")
 print(f"Now in: {OS.cwd()}")
 
-// List directory contents
-files = OS.listdir(".")                   // List current directory
-files = OS.listdir("/home/user")          // List specific directory
+# List directory contents
+files = OS.listdir(".")                   # List current directory
+files = OS.listdir("/home/user")          # List specific directory
 print(f"Found {len(files)} items")
 
 for filename in files:
     print(f"File: {filename}")
 
-// Create new directory
-OS.mkdir("new_project")                   // Default permissions (0755)
-OS.mkdir("secure_dir", 0700)              // Custom permissions
+# Create new directory
+OS.mkdir("new_project")                   # Default permissions (0755)
+OS.mkdir("secure_dir", 0700)              # Custom permissions
 
-// Remove files and directories  
-OS.remove("old_file.txt")                 // Remove file
-OS.remove("empty_directory")              // Remove empty directory
+# Remove files and directories  
+OS.remove("old_file.txt")                 # Remove file
+OS.remove("empty_directory")              # Remove empty directory
 ```
 
 ### Environment Variables
 
 ```python
-// Get environment variables
+# Get environment variables
 home = OS.getenv("HOME")
 path = OS.getenv("PATH")
 user = OS.getenv("USER")
@@ -356,18 +356,18 @@ user = OS.getenv("USER")
 print(f"Home directory: {home}")
 print(f"Current user: {user}")
 
-// Set environment variables (for current process)
-// Note: All arguments must be strings
+# Set environment variables (for current process)
+# Note: All arguments must be strings
 OS.setenv("MY_APP_CONFIG", "/etc/myapp")
 OS.setenv("DEBUG_MODE", "true")
-OS.setenv("PORT_NUMBER", "8080")  // Numbers must be converted to strings
+OS.setenv("PORT_NUMBER", "8080")  # Numbers must be converted to strings
 
-// Expand environment variables in strings
+# Expand environment variables in strings
 config_path = OS.expandEnv("$HOME/.config/myapp")
 log_path = OS.expandEnv("$MY_APP_CONFIG/logs")
 print(f"Config will be at: {config_path}")
 
-// Error handling for environment variables
+# Error handling for environment variables
 attempt:
     OS.setenv("VALID_KEY", "valid_value")
     print("Environment variable set successfully")
@@ -378,24 +378,24 @@ ensnare:
 ### Process Management
 
 ```python
-// Execute system commands
-OS.run("ls", ["-la"], False)              // Run and show output directly
-OS.run("mkdir", ["temp_folder"], False)   // Create directory via command
+# Execute system commands
+OS.run("ls", ["-la"], False)              # Run and show output directly
+OS.run("mkdir", ["temp_folder"], False)   # Create directory via command
 
-// Capture command output
-output = OS.run("ls", ["-1"], True)       // Capture output as string
+# Capture command output
+output = OS.run("ls", ["-1"], True)       # Capture output as string
 lines = output.split("\n")
 print(f"Directory has {len(lines)} items")
 
-// Simple commands with no arguments
-OS.run("pwd", [], True)                   // Print working directory
+# Simple commands with no arguments
+OS.run("pwd", [], True)                   # Print working directory
 
-// Sleep/delay execution
+# Sleep/delay execution
 print("Starting process...")
-OS.sleep(2)                               // Wait 2 seconds
+OS.sleep(2)                               # Wait 2 seconds
 print("Process complete")
 
-OS.sleep(0.5)                             // Wait 500 milliseconds
+OS.sleep(0.5)                             # Wait 500 milliseconds
 ```
 
 **Available OS Methods:**
@@ -413,13 +413,13 @@ OS.sleep(0.5)                             // Wait 500 milliseconds
 ### Complete OS Example
 
 ```python
-// System information gathering
+# System information gathering
 print("=== System Information ===")
 print(f"Current directory: {OS.cwd()}")
 print(f"Home directory: {OS.getenv('HOME')}")
 print(f"Current user: {OS.getenv('USER')}")
 
-// Directory management
+# Directory management
 print("\n=== Directory Operations ===")
 if not File.exists("temp_work"):
     OS.mkdir("temp_work")
@@ -428,11 +428,11 @@ if not File.exists("temp_work"):
 OS.chdir("temp_work")
 print(f"Changed to: {OS.cwd()}")
 
-// File operations in new directory
+# File operations in new directory
 File.write("status.txt", "Working in temporary directory")
 File.write("config.txt", "debug=true\nverbose=false")
 
-// List and display contents
+# List and display contents
 files = OS.listdir(".")
 print(f"\nCreated {len(files)} files:")
 for file in files:
@@ -440,7 +440,7 @@ for file in files:
         content = File.read(file)
         print(f"{file}: {content}")
 
-// Cleanup
+# Cleanup
 OS.chdir("..")
 for file in ["temp_work/status.txt", "temp_work/config.txt"]:
     OS.remove(file)
@@ -455,18 +455,18 @@ Carrion provides built-in type casting functions that work with both primitive v
 ### Core Type Casting Functions
 
 ```carrion
-// String to numeric conversions
+# String to numeric conversions
 str_num = "42"
-int_val = int(str_num)       // → 42 (INTEGER)
-float_val = float(str_num)   // → 42.0 (FLOAT)
+int_val = int(str_num)       # → 42 (INTEGER)
+float_val = float(str_num)   # → 42.0 (FLOAT)
 
-// Numeric to string conversions
+# Numeric to string conversions
 number = 123
-str_val = str(number)        // → "123" (STRING instance)
+str_val = str(number)        # → "123" (STRING instance)
 
-// Numeric conversions
+# Numeric conversions
 float_num = 3.14
-int_from_float = int(float_num)  // → 3 (INTEGER)
+int_from_float = int(float_num)  # → 3 (INTEGER)
 ```
 
 ### Grimoire Instance Support
@@ -474,20 +474,20 @@ int_from_float = int(float_num)  // → 3 (INTEGER)
 Type casting functions work seamlessly with primitive grimoires:
 
 ```carrion
-// String grimoire casting
+# String grimoire casting
 string_grim = String("456")
-int_result = int(string_grim)    // → 456 (INTEGER)
-float_result = float(string_grim) // → 456.0 (FLOAT)
+int_result = int(string_grim)    # → 456 (INTEGER)
+float_result = float(string_grim) # → 456.0 (FLOAT)
 
-// Integer grimoire casting
+# Integer grimoire casting
 int_grim = Integer(789)
-str_result = str(int_grim)       // → "789" (STRING instance)
-float_result = float(int_grim)   // → 789.0 (FLOAT)
+str_result = str(int_grim)       # → "789" (STRING instance)
+float_result = float(int_grim)   # → 789.0 (FLOAT)
 
-// Float grimoire casting
+# Float grimoire casting
 float_grim = Float(2.718)
-int_result = int(float_grim)     // → 2 (INTEGER)
-str_result = str(float_grim)     // → "2.718" (STRING instance)
+int_result = int(float_grim)     # → 2 (INTEGER)
+str_result = str(float_grim)     # → "2.718" (STRING instance)
 ```
 
 ### Available Type Casting Functions
@@ -509,11 +509,11 @@ str_result = str(float_grim)     // → "2.718" (STRING instance)
 Type casting functions can be chained for complex conversions:
 
 ```carrion
-// Chain multiple conversions
+# Chain multiple conversions
 original = "123"
-step1 = int(original)       // → 123 (INTEGER)
-step2 = float(step1)        // → 123.0 (FLOAT)
-step3 = str(step2)          // → "123.0" (STRING instance)
+step1 = int(original)       # → 123 (INTEGER)
+step2 = float(step1)        # → 123.0 (FLOAT)
+step3 = str(step2)          # → "123.0" (STRING instance)
 ```
 
 ### Error Handling
@@ -521,11 +521,11 @@ step3 = str(step2)          // → "123.0" (STRING instance)
 Type casting functions provide clear error messages for invalid conversions:
 
 ```carrion
-// Invalid string to number conversion
+# Invalid string to number conversion
 attempt:
     result = int("not_a_number")
-ensnare e:
-    print("Error:", e)  // "cannot convert string to int: ..."
+ensnare as e:
+    print("Error:", e)  # "cannot convert string to int: ..."
 ```
 
 ## Automatic Primitive Wrapping
@@ -533,17 +533,17 @@ ensnare e:
 Carrion automatically wraps primitive types with their corresponding grimoire objects, allowing method calls directly on basic values:
 
 ```carrion
-// These work automatically due to primitive wrapping:
-print(10.to_bin())        // "0b1010"
-print("Hello".upper())    // "HELLO"
-print(3.14.round(1))      // 3.1
-print(True.to_int())      // 1
-print(17.is_prime())      // True
+# These work automatically due to primitive wrapping:
+print(10.to_bin())        # "0b1010"
+print("Hello".upper())    # "HELLO"
+print(3.14.round(1))      # 3.1
+print(True.to_int())      # 1
+print(17.is_prime())      # True
 
-// Arrays also get automatic enhancement
+# Arrays also get automatic enhancement
 numbers = [3, 1, 4, 1, 5]
-print(numbers.sort())     // Creates sorted copy
-print(numbers.contains(4)) // True
+print(numbers.sort())     # Creates sorted copy
+print(numbers.contains(4)) # True
 ```
 
 ## Usage Examples
@@ -553,7 +553,7 @@ print(numbers.contains(4)) // True
 numbers = [10, 5, 8, 3, 7]
 arr = Array(numbers)
 
-// Find and manipulate data
+# Find and manipulate data
 max_index = arr.index_of(max(numbers))
 arr.append(12)
 sorted_copy = arr.sort()
@@ -570,24 +570,24 @@ print("Uppercase:", text.upper())
 print("Contains 'World':", text.contains("World"))
 print("Reversed:", text.reverse())
 
-// Type conversions (newly added)
+# Type conversions (newly added)
 numeric_str = String("123")
-print("To integer:", numeric_str.to_int())        // 123 (INTEGER)
-print("To string:", numeric_str.to_string())      // "123" (STRING)
+print("To integer:", numeric_str.to_int())        # 123 (INTEGER)
+print("To string:", numeric_str.to_string())      # "123" (STRING)
 
 float_str = String("3.14")
-print("To float:", float_str.to_float())          // 3.14 (FLOAT)
+print("To float:", float_str.to_float())          # 3.14 (FLOAT)
 ```
 
 ### Mathematical Operations
 ```python
-// Integer operations
+# Integer operations
 num = 42
 print("Binary:", num.to_bin())
 print("Is prime:", num.is_prime())
 print("GCD with 18:", num.gcd(18))
 
-// Float operations  
+# Float operations  
 pi = 3.14159
 print("Rounded:", pi.round(2))
 print("Square root:", pi.sqrt())
@@ -595,12 +595,12 @@ print("Square root:", pi.sqrt())
 
 ### File and System Operations
 ```python
-// Modern file operations with static methods (recommended)
+# Modern file operations with static methods (recommended)
 content = File.read("data.txt")
 processed = content.upper()
 File.write("output.txt", processed)
 
-// File operations with autoclose for complex scenarios
+# File operations with autoclose for complex scenarios
 autoclose File.open("data.txt", "r") as input_file:
     content = input_file.read_content()
     processed = content.upper()
@@ -608,13 +608,13 @@ autoclose File.open("data.txt", "r") as input_file:
     autoclose File.open("output.txt", "w") as output_file:
         output_file.write_content(processed)
 
-// System operations with static methods
+# System operations with static methods
 print("Current directory:", OS.cwd())
 files = OS.listdir(".")
 for filename in files:
     print("Found file:", filename)
 
-// Complete file processing workflow
+# Complete file processing workflow
 if File.exists("config.txt"):
     config = File.read("config.txt")
     print("Configuration loaded")
@@ -622,7 +622,7 @@ else:
     File.write("config.txt", "default_setting=true\n")
     print("Created default configuration")
 
-// Environment-aware file operations
+# Environment-aware file operations
 backup_dir = OS.expandEnv("$HOME/backups")
 if not File.exists(backup_dir):
     OS.mkdir(backup_dir)

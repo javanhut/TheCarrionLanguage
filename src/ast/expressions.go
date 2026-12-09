@@ -196,6 +196,7 @@ type SliceExpression struct {
 	Left  Expression
 	Start Expression
 	End   Expression
+	Step  Expression // nil when omitted
 }
 
 func (se *SliceExpression) expressionNode()      {}
@@ -212,6 +213,10 @@ func (se *SliceExpression) String() string {
 	if se.End != nil {
 		out.WriteString(se.End.String())
 	}
+	if se.Step != nil {
+		out.WriteString(":")
+		out.WriteString(se.Step.String())
+	}
 	out.WriteString("])")
 	return out.String()
 }
@@ -219,6 +224,7 @@ func (se *SliceExpression) String() string {
 type HashLiteral struct {
 	Token token.Token
 	Pairs map[Expression]Expression
+	Keys  []Expression // keys in source order; Pairs alone cannot preserve it
 }
 
 func (hl *HashLiteral) expressionNode()      {}
@@ -227,8 +233,8 @@ func (hl *HashLiteral) String() string {
 	var out bytes.Buffer
 
 	pairs := []string{}
-	for key, value := range hl.Pairs {
-		pairs = append(pairs, key.String()+":"+value.String())
+	for _, key := range hl.Keys {
+		pairs = append(pairs, key.String()+":"+hl.Pairs[key].String())
 	}
 	out.WriteString("{")
 	out.WriteString(strings.Join(pairs, ", "))
@@ -374,3 +380,17 @@ type WildcardExpression struct {
 func (we *WildcardExpression) expressionNode()      {}
 func (we *WildcardExpression) TokenLiteral() string { return we.Token.Literal }
 func (we *WildcardExpression) String() string       { return "_" }
+
+// ConditionalExpression is "Consequence if Condition else Alternative".
+type ConditionalExpression struct {
+	Token       token.Token // the 'if' token
+	Condition   Expression
+	Consequence Expression
+	Alternative Expression
+}
+
+func (ce *ConditionalExpression) expressionNode()      {}
+func (ce *ConditionalExpression) TokenLiteral() string { return ce.Token.Literal }
+func (ce *ConditionalExpression) String() string {
+	return "(" + ce.Consequence.String() + " if " + ce.Condition.String() + " else " + ce.Alternative.String() + ")"
+}

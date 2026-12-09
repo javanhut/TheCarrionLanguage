@@ -126,7 +126,7 @@ var ExcelBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "excelClose: failed to close file: " + err.Error()}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -313,7 +313,7 @@ var ExcelBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "excelWriteCell: failed to write cell: " + err.Error()}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -348,7 +348,7 @@ var ExcelBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "excelSave: failed to save file: " + err.Error()}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -408,7 +408,7 @@ var ExcelBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "excelDeleteSheet: failed to delete sheet: " + err.Error()}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 }

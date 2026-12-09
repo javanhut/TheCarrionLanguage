@@ -163,6 +163,13 @@ mixed_map = {"name": "Alice", 42: "answer", 3.14: "pi", True: "enabled"}  # Mixe
 empty_map = {}
 ```
 
+Maps keep insertion order and provide `keys()`, `values()`, `items()`,
+`get(key, default=None)`, `pop(key, default)`, `update(other)` and `copy()`:
+```python
+for name, age in {"ann": 31, "bo": 27}.items():
+    print(name, age)
+```
+
 **Supported Key Types:**
 - **String**: `"key"`, `'key'`
 - **Integer**: `42`, `-17`
@@ -180,9 +187,9 @@ single = (42,)  # Single-element tuple
 ### Type Checking
 ```python
 value = 42
-print(type(value))  # → "INTEGER"
+print(type(value))  # → "Integer"
 
-if type(value) == "INTEGER":
+if type(value) == "Integer":
     print("It's an integer")
 ```
 
@@ -195,9 +202,12 @@ if type(value) == "INTEGER":
 | `-` | Subtraction | `5 - 3` → `2` |
 | `*` | Multiplication | `5 * 3` → `15` |
 | `/` | Division | `15 / 3` → `5.0` |
-| `//` | Integer Division | `17 // 3` → `5` |
-| `%` | Modulo | `17 % 3` → `2` |
-| `**` | Exponentiation | `2 ** 3` → `8` |
+| `//` | Floor Division | `17 // 3` → `5`, `-7 // 2` → `-4` |
+| `%` | Modulo (sign of the divisor) | `17 % 3` → `2`, `-7 % 3` → `2` |
+| `**` | Exponentiation (right-associative) | `2 ** 3` → `8`, `2 ** -1` → `0.5` |
+
+`/` always returns a Float; use `//` for an integer result. Integers are
+64-bit: a result that does not fit raises `OverflowError` instead of wrapping.
 
 ### Assignment Operators
 | Operator | Description | Example |
@@ -207,6 +217,9 @@ if type(value) == "INTEGER":
 | `-=` | Subtract and assign | `x -= 3` |
 | `*=` | Multiply and assign | `x *= 3` |
 | `/=` | Divide and assign | `x /= 3` |
+| `//=` | Floor-divide and assign | `x //= 3` |
+| `%=` | Modulo and assign | `x %= 3` |
+| `**=` | Power and assign | `x **= 3` |
 | `++` | Increment | `x++` or `++x` |
 | `--` | Decrement | `x--` or `--x` |
 
@@ -233,6 +246,21 @@ if type(value) == "INTEGER":
 | `in` | Membership test | `"a" in "apple"` → `True` |
 | `not in` | Negative membership | `"z" not in "apple"` → `True` |
 
+### Indexing and Slicing
+Strings (by character), arrays and tuples support `x[i]` and
+`x[start:stop:step]`, with Python's rules: every part is optional, negative
+values count from the end, and out-of-range bounds are clamped.
+
+| Expression | Result |
+|------------|--------|
+| `"carrion"[1:4]` | `"arr"` |
+| `"carrion"[::-1]` | `"noirrac"` |
+| `[0, 1, 2, 3, 4, 5][::2]` | `[0, 2, 4]` |
+| `(1, 2, 3)[-2:]` | `(2, 3)` |
+
+A step of `0` is an error. Indexing a map with a missing key raises
+`KeyError`; use `m.get(key, default)` when a key may be absent.
+
 ### Bitwise Operators
 | Operator | Description | Example |
 |----------|-------------|---------|
@@ -249,7 +277,7 @@ if type(value) == "INTEGER":
 1. Parentheses: `()`
 2. Exponentiation: `**`
 3. Unary: `+`, `-`, `not`, `~`
-4. Multiplicative: `*`, `/`, `#`, `%`
+4. Multiplicative: `*`, `/`, `//`, `%`
 5. Additive: `+`, `-`
 6. Shift: `<<`, `>>`
 7. Bitwise AND: `&`
@@ -327,6 +355,37 @@ else:
     # optional else clause
 ```
 
+`stop` skips the `else` clause; it runs only when the loop finishes normally.
+`while` loops accept the same `else` clause.
+
+#### Conditional Expressions
+```python
+label = "even" if n % 2 == 0 else "odd"
+```
+
+#### Variadic Parameters
+```python
+spell total(*numbers, scale = 1):   # numbers is a Tuple; scale is keyword-only
+    result = 0
+    for n in numbers:
+        result += n
+    return result * scale
+```
+
+#### Enclosing Scopes
+Assigning to a name creates a local variable. To rebind a variable from an
+enclosing function, declare it `nonlocal` (or `global` for module scope);
+`x += 1` on an undeclared outer variable is an error rather than a silent copy.
+```python
+spell make_counter():
+    count = 0
+    spell inc():
+        nonlocal count
+        count += 1
+        return count
+    return inc
+```
+
 #### While Loops
 ```python
 while condition:
@@ -363,6 +422,9 @@ autoclose expression as variable:
     # code block
     # variable.close() is called automatically
 ```
+
+`as variable` is optional. `autoclose lock:` holds a `Lock` for the duration
+of the block.
 
 The `autoclose` statement ensures that resources are properly cleaned up when the block exits, even if an error occurs. It works with any object that has a `close()` method.
 
@@ -539,6 +601,11 @@ The enhanced import system allows importing grimoires (classes) directly by name
 - `chr(code)` - Get character from ASCII
 
 ### Collection Functions
+- `sum(iterable, start=0)` - Add up the items
+- `any(iterable)` / `all(iterable)` - Truthiness tests
+- `zip(*iterables)` - Tuples of corresponding items, shortest wins
+- `reversed(iterable)` - Items in reverse order, as an Array
+- `Lock()` - Mutual-exclusion lock for `diverge` blocks
 - `enumerate(array)` - Get indexed pairs
 - `pairs(map, filter)` - Get key-value pairs (enhanced: supports "key"/"k" and "value"/"v" filters)
 - `is_sametype(obj1, obj2)` - Compare types

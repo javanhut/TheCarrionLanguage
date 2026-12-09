@@ -32,7 +32,7 @@ grim Server:
             print(self.server_type.upper() + " server started on " + self.address)
             return self
             
-        ensnare (error):
+        ensnare as error:
             print("Failed to start " + self.server_type + " server: " + str(error))
             return None
     
@@ -55,7 +55,7 @@ grim Server:
             if self in _auto_close_servers:
                 _auto_close_servers.remove(self)
                 
-        ensnare (error):
+        ensnare as error:
             print("Error stopping server: " + str(error))
         
         return self
@@ -114,7 +114,7 @@ grim TCPServer(Server):
             client_handle = socket_accept(self.listener_handle)
             self.clients.append(client_handle)
             return client_handle
-        ensnare (error):
+        ensnare as error:
             print("Error accepting client: " + str(error))
             return None
     
@@ -183,7 +183,7 @@ grim UDPServer(Server):
         
         attempt:
             return socket_send_to(self.handle, data, target_address)
-        ensnare (error):
+        ensnare as error:
             print("Error sending datagram: " + str(error))
             return False
     
@@ -197,7 +197,7 @@ grim UDPServer(Server):
         
         attempt:
             return socket_receive_from(self.handle, buffer_size)
-        ensnare (error):
+        ensnare as error:
             print("Error receiving datagram: " + str(error))
             return None
     
@@ -286,7 +286,7 @@ grim UnixServer(Server):
             client_handle = socket_accept(self.listener_handle)
             self.clients.append(client_handle)
             return client_handle
-        ensnare (error):
+        ensnare as error:
             print("Error accepting Unix client: " + str(error))
             return None
     
@@ -432,7 +432,7 @@ grim HTTPServer(Server):
             # 404 Not Found
             return http_response(404, "Not Found", {"Content-Type": "text/plain"})
             
-        ensnare (error):
+        ensnare as error:
             return http_response(500, "Internal Server Error: " + str(error), {"Content-Type": "text/plain"})
     
     spell get_routes():
@@ -518,7 +518,7 @@ grim WebServer(HTTPServer):
             headers = {"Content-Type": mime_type, "Content-Length": str(len(file_content))}
             return http_response(200, file_content, headers)
             
-        ensnare (error):
+        ensnare as error:
             return http_response(500, "Error serving file: " + str(error), {"Content-Type": "text/plain"})
     
     spell serve_directory(dir_path):
@@ -545,7 +545,7 @@ grim WebServer(HTTPServer):
             html = html + "</ul></body></html>"
             return http_response(200, html, {"Content-Type": "text/html"})
             
-        ensnare (error):
+        ensnare as error:
             return http_response(500, "Error listing directory: " + str(error), {"Content-Type": "text/plain"})
     
     spell add_mime_type(extension, mime_type):

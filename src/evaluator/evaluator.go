@@ -1,16 +1,19 @@
 package evaluator
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/javanhut/TheCarrionLanguage/src/ast"
 	"github.com/javanhut/TheCarrionLanguage/src/debug"
@@ -20,16 +23,12 @@ import (
 	"github.com/javanhut/TheCarrionLanguage/src/token"
 )
 
-// Debug flag for primitive wrapping debug output
-var debugPrimitiveWrapping = os.Getenv("CARRION_DEBUG_WRAPPING") == "1"
-
 var (
-	NONE                        = &object.None{Value: "None"}
-	TRUE                        = &object.Boolean{Value: true}
-	FALSE                       = &object.Boolean{Value: false}
-	importedFiles               = map[string]any{}
-	MAX_CALL_DEPTH              = 1000
-	CurrentContext *CallContext = nil
+	NONE           = object.NONE
+	TRUE           = &object.Boolean{Value: true}
+	FALSE          = &object.Boolean{Value: false}
+	importedFiles  = map[string]any{}
+	MAX_CALL_DEPTH = 1000
 )
 
 // CallContext tracks function call state for better error reporting
@@ -44,29 +43,10 @@ type CallContext struct {
 	SourceFile        string           // The source file path being evaluated (for relative imports)
 }
 
-// A map to track call stack depth for recursive functions
-var callStack = make(map[*object.Function]*CallContext)
-
-// Global map to track recursion depth per function (defined later in file)
-var recursionDepths = make(map[*ast.BlockStatement]int)
-
 // CleanupGlobalState clears all global state maps to prevent memory leaks
 func CleanupGlobalState() {
 	// Clear imported files
 	importedFiles = make(map[string]any)
-
-	// Clear call stack
-	for k := range callStack {
-		delete(callStack, k)
-	}
-
-	// Clear recursion depths
-	for k := range recursionDepths {
-		delete(recursionDepths, k)
-	}
-
-	// Reset current context
-	CurrentContext = nil
 
 	// Cleanup goroutine manager
 	CleanupGoroutineManager()
@@ -82,26 +62,18 @@ func CleanupGoroutineManager() {
 		// Wait for all named goroutines to finish
 		namedGoroutines := globalGoroutineManager.GetAllNamedGoroutines()
 		for _, goroutine := range namedGoroutines {
-			if goroutine.IsRunning {
-				select {
-				case <-goroutine.Done:
-					// Goroutine finished normally
-				case <-time.After(100 * time.Millisecond):
-					// Continue to next goroutine after short timeout
-				}
+			select {
+			case <-goroutine.Done:
+			case <-time.After(100 * time.Millisecond):
 			}
 		}
 
 		// Wait for all anonymous goroutines to finish
 		anonymousGoroutines := globalGoroutineManager.GetAllAnonymousGoroutines()
 		for _, goroutine := range anonymousGoroutines {
-			if goroutine.IsRunning {
-				select {
-				case <-goroutine.Done:
-					// Goroutine finished normally
-				case <-time.After(100 * time.Millisecond):
-					// Continue to next goroutine after short timeout
-				}
+			select {
+			case <-goroutine.Done:
+			case <-time.After(100 * time.Millisecond):
 			}
 		}
 
@@ -118,20 +90,6 @@ func CleanupGoroutineManager() {
 
 	// Reset the global goroutine manager to a fresh state
 	globalGoroutineManager.Reset()
-}
-
-// CleanupCallStack removes entries from call stack for specific function
-func CleanupCallStack(fn *object.Function) {
-	if fn != nil {
-		delete(callStack, fn)
-	}
-}
-
-// CleanupRecursionDepth removes recursion tracking for specific AST node
-func CleanupRecursionDepth(node *ast.BlockStatement) {
-	if node != nil {
-		delete(recursionDepths, node)
-	}
 }
 
 func getSourcePosition(node ast.Node) object.SourcePosition {
@@ -333,10 +291,11 @@ func newCustomErrorWithTrace(
 		CustomDetails: details,
 	}
 
-	// Debug: ensure details is not nil
 	if err.CustomDetails == nil {
 		err.CustomDetails = make(map[string]object.Object)
 	}
+	// Message carries a "Name: " prefix for display; keep the raw text for e.message.
+	err.CustomDetails["message"] = &object.String{Value: message}
 
 	// Build stack trace from context
 	currentCtx := ctx
@@ -356,15 +315,9 @@ func newCustomErrorWithTrace(
 
 func newError(format string, args ...any) object.Object {
 	msg := fmt.Sprintf(format, args...)
-	err := &object.Error{Message: msg}
-
-	// For better compatibility with stack traces, convert to ErrorWithTrace
-	// when we're inside the evaluator
-	if CurrentContext != nil {
-		return newErrorWithTrace(msg, CurrentContext.Node, CurrentContext)
-	}
-
-	return err
+	// Callers that know the source position use newErrorWithTrace; builtin
+	// errors get their position where the builtin is called.
+	return &object.Error{Message: msg}
 }
 
 func isPrimitiveLiteral(obj object.Object) bool {
@@ -373,30 +326,6 @@ func isPrimitiveLiteral(obj object.Object) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-func areValuesEqual(a, b object.Object) bool {
-	if a.Type() != b.Type() {
-		return false
-	}
-
-	switch objA := a.(type) {
-	case *object.Integer:
-		objB := b.(*object.Integer)
-		return objA.Value == objB.Value
-	case *object.String:
-		objB := b.(*object.String)
-		return objA.Value == objB.Value
-	case *object.Boolean:
-		objB := b.(*object.Boolean)
-		return objA.Value == objB.Value
-	case *object.Float:
-		objB := b.(*object.Float)
-		const epsilon = 1e-9
-		return math.Abs(objA.Value-objB.Value) < epsilon
-	default:
-		return a.Inspect() == b.Inspect()
 	}
 }
 
@@ -438,10 +367,7 @@ func wrapPrimitiveForMethod(obj object.Object, env *object.Environment) object.O
 
 	if ok {
 		if grimoire, isGrim := grimObj.(*object.Grimoire); isGrim {
-			instance := &object.Instance{
-				Grimoire: grimoire,
-				Env:      object.NewEnclosedEnvironment(grimoire.Env),
-			}
+			instance := object.NewInstance(grimoire)
 			instance.Env.Set("self", instance)
 
 			if grimName == "Array" {
@@ -566,17 +492,6 @@ func Eval(node ast.Node, env *object.Environment, ctx *CallContext) object.Objec
 		}
 	}
 
-	// Debug AST node types for // operations
-	if debugPrimitiveWrapping {
-		if infixNode, ok := node.(*ast.InfixExpression); ok && infixNode.Operator == "//" {
-			fmt.Fprintf(os.Stderr, "EVAL: InfixExpression // in %s\n", getContextName(ctx))
-		}
-	}
-
-	// Save and restore CurrentContext without defer (avoid closure allocation per Eval call)
-	oldContext := CurrentContext
-	CurrentContext = ctx
-
 	// Create a new call context if node is a function call
 	if callExp, ok := node.(*ast.CallExpression); ok {
 		funcName := ""
@@ -596,9 +511,7 @@ func Eval(node ast.Node, env *object.Environment, ctx *CallContext) object.Objec
 		ctx = newCtx
 	}
 
-	result := evalNode(node, env, ctx)
-	CurrentContext = oldContext
-	return result
+	return evalNode(node, env, ctx)
 }
 
 // evalNode is the inner dispatch loop, separated to avoid defer overhead in Eval.
@@ -629,46 +542,33 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 			return cond
 		}
 
-		// Special handling for check(value, expected) pattern
+		// check(condition) and check(condition, "message") assert truthiness;
+		// any other two-argument form, check(actual, expected), asserts equality.
 		if node.Message != nil {
-			expected := Eval(node.Message, env, ctx)
-			if isError(expected) {
-				return expected
+			second := Eval(node.Message, env, ctx)
+			if isError(second) {
+				return second
 			}
-
-			// Check if this looks like check(actual, expected)
-			if cond.Type() == expected.Type() {
-				if !areValuesEqual(cond, expected) {
-					msg := fmt.Sprintf("Value %s didn't Match Value %s, Expected %s to Equal %s got %s instead", cond.Inspect(), expected.Inspect(), cond.Inspect(), expected.Inspect(), cond.Inspect())
-					details := make(map[string]object.Object)
-					details["actual"] = cond
-					details["expected"] = expected
-					return newCustomErrorWithTrace("Assertion Check Failed", msg, node, ctx, details)
+			_, condIsBool := cond.(*object.Boolean)
+			msg, secondIsString := second.(*object.String)
+			if condIsBool && secondIsString {
+				if !isTruthy(cond) {
+					details := map[string]object.Object{"expression": &object.String{Value: node.Condition.String()}}
+					return newCustomErrorWithTrace("Assertion Check Failed", msg.Value, node, ctx, details)
 				}
 				return object.NONE
-			} else {
-				// Types don't match - this is also an assertion failure
-				msg := fmt.Sprintf("Value %s didn't Match Value %s, Expected %s to Equal %s got %s instead", cond.Inspect(), expected.Inspect(), cond.Inspect(), expected.Inspect(), cond.Inspect())
-				details := make(map[string]object.Object)
-				details["actual"] = cond
-				details["expected"] = expected
-				return newCustomErrorWithTrace("Assertion Check Failed", msg, node, ctx, details)
 			}
+			if !valuesEqual(cond, second) {
+				details := map[string]object.Object{"actual": cond, "expected": second}
+				return newCustomErrorWithTrace("Assertion Check Failed",
+					fmt.Sprintf("expected %s, got %s", object.Repr(second), object.Repr(cond)), node, ctx, details)
+			}
+			return object.NONE
 		}
 
-		// Standard boolean check
 		if !isTruthy(cond) {
-			msg := "Assertion failed: " + node.Condition.String()
-			if node.Message != nil {
-				m := Eval(node.Message, env, ctx)
-				if !isError(m) {
-					msg = m.Inspect()
-				}
-			}
-
-			details := make(map[string]object.Object)
-			details["expression"] = &object.String{Value: node.Condition.String()}
-			return newCustomErrorWithTrace("Assertion Check Failed", msg, node, ctx, details)
+			details := map[string]object.Object{"expression": &object.String{Value: node.Condition.String()}}
+			return newCustomErrorWithTrace("Assertion Check Failed", "Assertion failed: "+node.Condition.String(), node, ctx, details)
 		}
 		return object.NONE
 
@@ -680,11 +580,10 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 		if isError(right) {
 			return right
 		}
-		return evalPrefixExpression(node.Operator, node, env, ctx)
+		return evalPrefixExpression(node.Operator, right, node, env, ctx)
 
 	case *ast.InfixExpression:
-		if node.Operator == "+=" || node.Operator == "-=" ||
-			node.Operator == "*=" || node.Operator == "/=" {
+		if compoundOperators[node.Operator] {
 			return evalCompoundAssignment(node, env, ctx)
 		}
 
@@ -710,17 +609,6 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 			return Eval(node.Right, env, ctx)
 		}
 
-		right := Eval(node.Right, env, ctx)
-		if isError(right) {
-			if isErrorWithTrace(right) {
-				return right
-			}
-			if errorObj, ok := right.(*object.Error); ok {
-				return newErrorWithTrace("Error in right operand: %s", node, ctx, errorObj.Message)
-			}
-			return newErrorWithTrace("Error in right operand", node, ctx)
-		}
-
 		left := Eval(node.Left, env, ctx)
 		if isError(left) {
 			if isErrorWithTrace(left) {
@@ -732,9 +620,17 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 			return newErrorWithTrace("Error in left operand", node, ctx)
 		}
 
-		if debugPrimitiveWrapping && node.Operator == "//" {
-			fmt.Fprintf(os.Stderr, "CALLING evalInfixExpression for %s in %s\n", node.Operator, getContextName(ctx))
+		right := Eval(node.Right, env, ctx)
+		if isError(right) {
+			if isErrorWithTrace(right) {
+				return right
+			}
+			if errorObj, ok := right.(*object.Error); ok {
+				return newErrorWithTrace("Error in right operand: %s", node, ctx, errorObj.Message)
+			}
+			return newErrorWithTrace("Error in right operand", node, ctx)
 		}
+
 		result := evalInfixExpression(node.Operator, left, right, node, ctx, env)
 		return result
 
@@ -771,6 +667,23 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 		return evalAssignStatement(node, env, ctx)
 	case *ast.GlobalStatement:
 		return evalGlobalStatement(node, env, ctx)
+	case *ast.NonlocalStatement:
+		for _, name := range node.Names {
+			if !env.HasEnclosing(name.Value) {
+				return newClassedError("NameError", "no binding for nonlocal '%s' found", node, ctx, name.Value)
+			}
+			env.MarkNonlocal(name.Value)
+		}
+		return NONE
+	case *ast.ConditionalExpression:
+		cond := Eval(node.Condition, env, ctx)
+		if isError(cond) {
+			return cond
+		}
+		if isTruthy(cond) {
+			return Eval(node.Consequence, env, ctx)
+		}
+		return Eval(node.Alternative, env, ctx)
 	case *ast.WhileStatement:
 		return evalWhileStatement(node, env, ctx)
 	case *ast.ForStatement:
@@ -840,7 +753,14 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 				return end
 			}
 		}
-		return evalSliceExpression(left, start, end, node, ctx)
+		var step object.Object
+		if node.Step != nil {
+			step = Eval(node.Step, env, ctx)
+			if isError(step) {
+				return step
+			}
+		}
+		return evalSliceExpression(left, start, end, step, node, ctx)
 	case *ast.GrimoireDefinition:
 		return evalGrimoireDefinition(node, env, ctx)
 	case *ast.AttemptStatement:
@@ -876,7 +796,7 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 				namedArgs[namedArg.Name.Value] = val
 			} else {
 				if seenNamed {
-					return newErrorWithTrace("positional argument follows keyword argument", node, ctx)
+					return newClassedError("TypeError", "positional argument follows keyword argument", node, ctx)
 				}
 				val := Eval(argExpr, env, ctx)
 				if isError(val) {
@@ -1082,6 +1002,11 @@ func evalRaiseStatement(
 	if isError(errObj) {
 		return errObj
 	}
+	if ce, ok := errObj.(*object.CustomError); ok {
+		details := map[string]object.Object{"errorType": &object.String{Value: ce.Name}}
+		maps.Copy(details, ce.Details)
+		return newCustomErrorWithTrace(ce.Name, ce.Message, node, ctx, details)
+	}
 
 	if instance, ok := errObj.(*object.Instance); ok {
 		message := ""
@@ -1143,137 +1068,197 @@ func evalAttemptStatement(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	var result object.Object
-
-	// Create a new context for the try block
 	tryCtx := &CallContext{
 		FunctionName:   "attempt",
 		Node:           node.TryBlock,
 		Parent:         ctx,
 		env:            env,
-		MethodGrimoire: ctx.MethodGrimoire, // Inherit from parent
+		MethodGrimoire: ctx.MethodGrimoire,
 	}
-	tryResult := Eval(node.TryBlock, env, tryCtx)
+	result := Eval(node.TryBlock, env, tryCtx)
 
-	if isError(tryResult) {
-		for _, ensnare := range node.EnsnareClauses {
-			var shouldCatch bool
-			var ensnareEnv *object.Environment
-
-			// Check if this ensnare clause should catch the error
-			if ensnare.Alias != nil {
-				// If there's an alias, catch all errors and bind the error to the alias
-				shouldCatch = true
-				ensnareEnv = object.NewEnclosedEnvironment(env)
-				// Bind the error to the alias, wrapped to prevent propagation
-				if isError(tryResult) {
-					caughtError := &object.CaughtError{OriginalError: tryResult}
-					ensnareEnv.Set(ensnare.Alias.Value, caughtError)
-				} else {
-					// Handle non-error case - this shouldn't happen but is defensive
-					ensnareEnv.Set(ensnare.Alias.Value, tryResult)
-				}
-			} else if ensnare.Condition != nil {
-				// If there's a condition, evaluate it to check if we should catch
-				condition := Eval(ensnare.Condition, env, ctx)
-				if isError(condition) {
-					// Check if this is an "identifier not found" error, which means it should be treated as an alias
-					if errWithTrace, ok := condition.(*object.ErrorWithTrace); ok {
-						if strings.Contains(errWithTrace.Message, "identifier not found") {
-							// Treat this as an alias - catch all errors and bind to the identifier
-							if identifier, ok := ensnare.Condition.(*ast.Identifier); ok {
-								shouldCatch = true
-								ensnareEnv = object.NewEnclosedEnvironment(env)
-								if isError(tryResult) {
-									caughtError := &object.CaughtError{OriginalError: tryResult}
-									ensnareEnv.Set(identifier.Value, caughtError)
-								} else {
-									ensnareEnv.Set(identifier.Value, tryResult)
-								}
-							}
-						} else {
-							result = condition
-							break
-						}
-					} else {
-						result = condition
-						break
-					}
-				} else {
-					// Check different error types
-					if customErr, ok := tryResult.(*object.CustomError); ok {
-						if grimoire, ok := condition.(*object.Grimoire); ok {
-							shouldCatch = customErr.ErrorType == grimoire
-						} else if str, ok := condition.(*object.String); ok {
-							shouldCatch = customErr.Name == str.Value
-						}
-					} else if errWithTrace, ok := tryResult.(*object.ErrorWithTrace); ok {
-						if grimoire, ok := condition.(*object.Grimoire); ok {
-							// Check if the error type matches the grimoire name
-							if errWithTrace.CustomDetails != nil {
-								if errorType, exists := errWithTrace.CustomDetails["errorType"]; exists {
-									if errorTypeStr, ok := errorType.(*object.String); ok {
-										shouldCatch = errorTypeStr.Value == grimoire.Name
-									}
-								}
-							}
-						} else if str, ok := condition.(*object.String); ok {
-							// Check if the error type matches the string or if message starts with it
-							if errWithTrace.CustomDetails != nil {
-								if errorType, exists := errWithTrace.CustomDetails["errorType"]; exists {
-									if errorTypeStr, ok := errorType.(*object.String); ok {
-										shouldCatch = errorTypeStr.Value == str.Value
-									}
-								}
-							}
-							if !shouldCatch {
-								shouldCatch = strings.HasPrefix(errWithTrace.Message, str.Value)
-							}
-						}
-					}
-				}
-				if ensnareEnv == nil {
-					ensnareEnv = env
-				}
-			} else {
-				// No condition or alias, catch all errors
-				shouldCatch = true
-				ensnareEnv = env
-			}
-
-			if shouldCatch {
-				ensnareCtx := &CallContext{
-					FunctionName: "ensnare",
-					Node:         ensnare.Consequence,
-					Parent:       ctx,
-					env:          ensnareEnv,
-				}
-				result = Eval(ensnare.Consequence, ensnareEnv, ensnareCtx)
+	if isError(result) {
+		raised := result
+		for _, clause := range node.EnsnareClauses {
+			matched, bindName, err := ensnareMatches(clause, raised, env, ctx)
+			if err != nil {
+				result = err
 				break
 			}
+			if !matched {
+				continue
+			}
+			// The handler runs in the enclosing scope, like any other block:
+			// assignments made while handling the error must survive it.
+			if bindName != "" {
+				env.SetWithGlobalCheck(bindName, &object.CaughtError{OriginalError: raised})
+			}
+			handlerCtx := &CallContext{
+				FunctionName:   "ensnare",
+				Node:           clause.Consequence,
+				Parent:         ctx,
+				env:            env,
+				MethodGrimoire: ctx.MethodGrimoire,
+			}
+			result = Eval(clause.Consequence, env, handlerCtx)
+			if result == nil {
+				result = NONE
+			}
+			break
 		}
-
-		if result == nil {
-			result = tryResult
-		}
-	} else {
-		result = tryResult
 	}
 
 	if node.ResolveBlock != nil {
-		resolveCtx := &CallContext{
-			FunctionName: "resolve",
-			Node:         node.ResolveBlock,
-			Parent:       ctx,
-			env:          env,
-		}
+		resolveCtx := &CallContext{FunctionName: "resolve", Node: node.ResolveBlock, Parent: ctx, env: env}
 		resolveResult := Eval(node.ResolveBlock, env, resolveCtx)
 		if isError(resolveResult) {
 			return resolveResult
 		}
 	}
-
 	return result
+}
+
+// ensnareMatches decides whether clause handles err, and the name (if any)
+// the caught error is bound to.
+func ensnareMatches(clause *ast.EnsnareClause, err object.Object, env *object.Environment, ctx *CallContext) (bool, string, object.Object) {
+	bind := ""
+	if clause.Alias != nil {
+		bind = clause.Alias.Value
+	}
+	if clause.Condition == nil {
+		return true, bind, nil
+	}
+	if ident, ok := clause.Condition.(*ast.Identifier); ok {
+		_, defined := env.Get(ident.Value)
+		if _, isBuiltin := builtins[ident.Value]; !defined && !isBuiltin {
+			// Legacy form `ensnare e:` binds the error to a lowercase name.
+			if clause.Alias == nil && ident.Value != "" && unicode.IsLower(rune(ident.Value[0])) {
+				return true, ident.Value, nil
+			}
+			return false, "", newErrorWithTrace("unknown error type '%s' in ensnare", ident, ctx, ident.Value)
+		}
+	}
+	cond := Eval(clause.Condition, env, ctx)
+	if isError(cond) {
+		return false, "", cond
+	}
+	return errorMatches(cond, err, env), bind, nil
+}
+
+// errorMatches reports whether err is an instance of the error class cond.
+// A grimoire matches its subclasses; BaseError and Error match everything.
+func errorMatches(cond, err object.Object, env *object.Environment) bool {
+	name, grim := errorClass(err)
+	switch c := cond.(type) {
+	case *object.Grimoire:
+		if c.Name == "BaseError" || c.Name == name {
+			return true
+		}
+		if grim == nil {
+			if v, ok := env.Get(name); ok {
+				grim, _ = v.(*object.Grimoire)
+			}
+		}
+		for g := grim; g != nil; g = g.Inherits {
+			if g == c || g.Name == c.Name {
+				return true
+			}
+		}
+		return false
+	case *object.Builtin:
+		return c == builtins["Error"]
+	case *object.CustomError:
+		return c.Name == name
+	case *object.String:
+		return c.Value == name || strings.HasPrefix(errorMessage(err), c.Value)
+	case *object.Tuple:
+		for _, el := range c.Elements {
+			if errorMatches(el, err, env) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// errorClass returns the class name of an error and, when it was raised from
+// a grimoire instance, that grimoire.
+func errorClass(err object.Object) (string, *object.Grimoire) {
+	switch e := err.(type) {
+	case *object.CaughtError:
+		return errorClass(e.OriginalError)
+	case *object.CustomError:
+		if e.ErrorType != nil {
+			return e.ErrorType.Name, e.ErrorType
+		}
+		if e.Instance != nil {
+			return e.Instance.Grimoire.Name, e.Instance.Grimoire
+		}
+		return e.Name, nil
+	case *object.ErrorWithTrace:
+		if inst, ok := e.CustomDetails["instance"].(*object.Instance); ok {
+			return inst.Grimoire.Name, inst.Grimoire
+		}
+		if t, ok := e.CustomDetails["errorType"].(*object.String); ok && t.Value != "String" {
+			return t.Value, nil
+		}
+		return classifyRuntimeError(e.Message), nil
+	case *object.Error:
+		return classifyRuntimeError(e.Message), nil
+	}
+	return "RuntimeError", nil
+}
+
+func errorMessage(err object.Object) string {
+	switch e := err.(type) {
+	case *object.CaughtError:
+		return errorMessage(e.OriginalError)
+	case *object.CustomError:
+		return e.Message
+	case *object.ErrorWithTrace:
+		return e.Message
+	case *object.Error:
+		return e.Message
+	}
+	return err.Inspect()
+}
+
+// classifyRuntimeError maps an error message to its error class. The
+// interpreter's own errors carry their class (newClassedError); this is the
+// fallback for errors returned by builtins, which have no node to tag.
+func classifyRuntimeError(msg string) string {
+	has := func(subs ...string) bool {
+		for _, sub := range subs {
+			if strings.Contains(msg, sub) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("division by zero", "modulo by zero"):
+		return "ZeroDivisionError"
+	case has("maximum recursion depth"):
+		return "RecursionError"
+	case has("integer overflow"):
+		return "OverflowError"
+	case has("Assertion"):
+		return "AssertionError"
+	case has("identifier not found", "undefined variable", "cannot modify '", "no binding for nonlocal"):
+		return "NameError"
+	case has("index out of", "index") && has("out of bounds", "out of range"):
+		return "IndexError"
+	case has("KeyError"):
+		return "KeyError"
+	case has("undefined property or method", "has no method", "has no property", "not found on"):
+		return "AttributeError"
+	case has("cannot convert", "invalid literal", "could not convert"):
+		return "ValueError"
+	case has("unsupported operation", "unknown operator", "type mismatch", "not callable", "not iterable", "cannot compare",
+		"unhashable", "argument", "must be", "expects", "requires"):
+		return "TypeError"
+	}
+	return "RuntimeError"
 }
 
 func evalWithStatement(
@@ -1281,49 +1266,29 @@ func evalWithStatement(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	// Evaluate the expression to get the resource
 	resource := Eval(ws.Expression, env, ctx)
 	if isError(resource) {
 		return resource
 	}
-
-	// Create a new environment for the with block
-	withEnv := object.NewEnclosedEnvironment(env)
-
-	// Bind the resource to the specified variable
 	if ws.Variable != nil {
-		withEnv.Set(ws.Variable.Value, resource)
+		env.SetWithGlobalCheck(ws.Variable.Value, resource)
 	}
-
-	// Create a new context for the with block
-	withCtx := &CallContext{
-		FunctionName: "with_block",
-		Node:         ws.Body,
-		Parent:       ctx,
-		env:          withEnv,
+	withCtx := &CallContext{FunctionName: "autoclose", Node: ws.Body, Parent: ctx, env: env}
+	if lk, ok := resource.(*object.Lock); ok {
+		lk.Acquire() // autoclose lock: holds the lock for the block
+		defer lk.Release()
 	}
+	result := Eval(ws.Body, env, withCtx)
 
-	// Execute the body
-	result := Eval(ws.Body, withEnv, withCtx)
-
-	// Check if the resource has a close method and call it
-	if resource != nil {
-		if instance, ok := resource.(*object.Instance); ok {
-			if closeMethod, exists := instance.Env.Get("close"); exists {
-				if fn, isFn := closeMethod.(*object.Function); isFn {
-					// Call the close method
-					closeCtx := &CallContext{
-						FunctionName: "close",
-						Node:         ws,
-						Parent:       ctx,
-						env:          instance.Env,
-					}
-					evalCallExpression(fn, []object.Object{}, instance.Env, closeCtx)
-				}
+	// close() runs however the body ended: normally, by return, or by error.
+	if inst, ok := resource.(*object.Instance); ok {
+		if closeFn, ok := inst.Grimoire.Methods["close"]; ok {
+			closed := callMethod(inst, closeFn, "close", nil, nil, ws, ctx)
+			if isError(closed) && !isError(result) {
+				return closed
 			}
 		}
 	}
-
 	return result
 }
 
@@ -1343,7 +1308,7 @@ func evalMatchStatement(
 			return caseCondition
 		}
 
-		if isEqual(matchValue, caseCondition) {
+		if valuesEqual(matchValue, caseCondition) {
 			caseCtx := &CallContext{
 				FunctionName: "case",
 				Node:         caseClause.Body,
@@ -1365,34 +1330,6 @@ func evalMatchStatement(
 	}
 
 	return NONE
-}
-
-func isEqual(obj1, obj2 object.Object) bool {
-	// Unwrap primitives if they are wrapped in instances
-	obj1 = unwrapPrimitive(obj1)
-	obj2 = unwrapPrimitive(obj2)
-
-	switch obj1 := obj1.(type) {
-	case *object.Integer:
-		if obj2, ok := obj2.(*object.Integer); ok {
-			return obj1.Value == obj2.Value
-		}
-	case *object.String:
-		if obj2, ok := obj2.(*object.String); ok {
-			return obj1.Value == obj2.Value
-		}
-	case *object.Float:
-		if obj2, ok := obj2.(*object.Float); ok {
-			return obj1.Value == obj2.Value
-		}
-	case *object.Boolean:
-		if obj2, ok := obj2.(*object.Boolean); ok {
-			return obj1.Value == obj2.Value
-		}
-	default:
-		return false
-	}
-	return false
 }
 
 func evalAssignStatement(
@@ -1418,7 +1355,7 @@ func evalAssignStatement(
 
 			// Validate the type
 			if !checkType(val, expectedType) {
-				return newErrorWithTrace("type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), target.Value, expectedType)
+				return newClassedError("TypeError", "type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), target.Value, expectedType)
 			}
 
 			// Store the type hint for future validations
@@ -1430,7 +1367,7 @@ func evalAssignStatement(
 			if existingTypeHint, exists := env.Get(typeHintKey); exists {
 				if typeHintStr, ok := existingTypeHint.(*object.String); ok {
 					if !checkType(val, typeHintStr.Value) {
-						return newErrorWithTrace("type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), target.Value, typeHintStr.Value)
+						return newClassedError("TypeError", "type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), target.Value, typeHintStr.Value)
 					}
 				}
 			}
@@ -1587,10 +1524,10 @@ func evalIndexAssignment(
 
 		if idx < 0 || idx > maxIndex {
 			if maxIndex < 0 {
-				return newErrorWithTrace("index out of bounds: %d (array is empty)",
+				return newClassedError("IndexError", "index out of bounds: %d (array is empty)",
 					node, ctx, idx)
 			}
-			return newErrorWithTrace("index out of bounds: %d (array length: %d, valid indices: 0-%d)",
+			return newClassedError("IndexError", "index out of bounds: %d (array length: %d, valid indices: 0-%d)",
 				node, ctx, idx, maxIndex+1, maxIndex)
 		}
 
@@ -1607,7 +1544,7 @@ func evalIndexAssignment(
 		}
 
 		pair := object.HashPair{Key: unwrappedIndex, Value: value}
-		array.Pairs[key.HashKey()] = pair
+		array.Set(key.HashKey(), pair)
 		return value
 
 	case *object.Instance:
@@ -1715,7 +1652,7 @@ func evalGrimoireDefinition(
 		fn := &object.Function{
 			Parameters: method.Parameters,
 			Body:       method.Body,
-			Env:        env.Clone(),
+			Env:        env,
 		}
 		if strings.HasPrefix(method.Name.Value, "__") {
 			fn.IsPrivate = true
@@ -1745,7 +1682,7 @@ func evalGrimoireDefinition(
 		Name:       node.Name.Value,
 		Methods:    methods,
 		InitMethod: nil,
-		Env:        env.Clone(),
+		Env:        env,
 		Inherits:   parentGrimoire,
 		IsArcane:   false,
 	}
@@ -1754,12 +1691,13 @@ func evalGrimoireDefinition(
 		grimoire.IsArcane = true
 	}
 	if node.InitMethod != nil {
-		initFn := &object.Function{
+		grimoire.InitMethod = &object.Function{
 			Parameters: node.InitMethod.Parameters,
 			Body:       node.InitMethod.Body,
-			Env:        env.Clone(),
+			Env:        env,
 		}
-		grimoire.InitMethod = initFn
+	} else if parentGrimoire != nil {
+		grimoire.InitMethod = parentGrimoire.InitMethod // init is inherited like any method
 	}
 
 	env.Set(node.Name.Value, grimoire)
@@ -1772,6 +1710,7 @@ func evalStaticMethodCall(
 	grimoire *object.Grimoire,
 	methodName string,
 	args []object.Object,
+	named map[string]object.Object,
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
@@ -1782,10 +1721,10 @@ func evalStaticMethodCall(
 		similarNames := object.FindSimilarNames(methodName, availableMethods, 3)
 
 		if len(similarNames) > 0 {
-			return newErrorWithTrace("static method '%s' not found on %s. Did you mean '%s'?",
+			return newClassedError("AttributeError", "static method '%s' not found on %s. Did you mean '%s'?",
 				ctx.Node, ctx, methodName, grimoire.Name, similarNames[0])
 		}
-		return newErrorWithTrace("static method '%s' not found on %s",
+		return newClassedError("AttributeError", "static method '%s' not found on %s",
 			ctx.Node, ctx, methodName, grimoire.Name)
 	}
 
@@ -1814,32 +1753,8 @@ func evalStaticMethodCall(
 		MethodGrimoire: grimoire,
 	}
 
-	// Bind arguments: support simple identifiers or full Parameter nodes
-	// For static methods, we don't skip 'self' parameter
-	argIndex := 0
-	for _, pExpr := range method.Parameters {
-		switch param := pExpr.(type) {
-		case *ast.Identifier:
-			name := param.Value
-			if argIndex < len(args) {
-				methodEnv.Set(name, args[argIndex])
-				argIndex++
-			} else {
-				methodEnv.Set(name, NONE)
-			}
-		case *ast.Parameter:
-			name := param.Name.Value
-			if argIndex < len(args) {
-				methodEnv.Set(name, args[argIndex])
-				argIndex++
-			} else if param.DefaultValue != nil {
-				methodEnv.Set(name, Eval(param.DefaultValue, method.Env, methodCtx))
-			} else {
-				methodEnv.Set(name, NONE)
-			}
-		default:
-			// unsupported parameter type
-		}
+	if err := bindArguments(method, methodEnv, args, named, false, methodCtx.FunctionName, ctx.Node, ctx); err != nil {
+		return err
 	}
 
 	// Execute with bounds checking for recursive calls
@@ -1847,61 +1762,11 @@ func evalStaticMethodCall(
 }
 
 // bindMethodParameters binds arguments to method parameters, handling default values and self parameter
-func bindMethodParameters(
-	method *object.Function,
-	args []object.Object,
-	methodEnv *object.Environment,
-	methodCtx *CallContext,
-	skipSelf bool,
-) {
-	argIndex := 0
-	for _, pExpr := range method.Parameters {
-		switch param := pExpr.(type) {
-		case *ast.Identifier:
-			name := param.Value
-			// Skip 'self' parameter if requested (for instance methods)
-			if skipSelf && name == "self" {
-				continue
-			}
-			if argIndex < len(args) {
-				methodEnv.Set(name, args[argIndex])
-				argIndex++
-			} else {
-				methodEnv.Set(name, NONE)
-			}
-		case *ast.Parameter:
-			name := param.Name.Value
-			// Skip 'self' parameter if requested (for instance methods)
-			if skipSelf && name == "self" {
-				continue
-			}
-			if argIndex < len(args) {
-				methodEnv.Set(name, args[argIndex])
-				argIndex++
-			} else if param.DefaultValue != nil {
-				methodEnv.Set(name, Eval(param.DefaultValue, method.Env, methodCtx))
-			} else {
-				methodEnv.Set(name, NONE)
-			}
-		default:
-			// unsupported parameter type
-		}
-	}
-}
-
-// wrapArrayInstance returns a new Array grimoire Instance wrapping the given
-// raw array, matching the return type of the Carrion-stdlib Array methods
-// (which return `self.elements + [...]` that the evaluator lifts into an
-// Instance). Without this, native `sort`/`reverse` would return raw
-// *object.Array and break callers that introspect the type.
 func wrapArrayInstance(arrayGrim *object.Grimoire, arr *object.Array) object.Object {
 	if arrayGrim == nil {
 		return arr
 	}
-	inst := &object.Instance{
-		Grimoire: arrayGrim,
-		Env:      object.NewEnclosedEnvironment(arrayGrim.Env),
-	}
+	inst := object.NewInstance(arrayGrim)
 	inst.Env.Set("self", inst)
 	inst.Env.Set("elements", arr)
 	return inst
@@ -2009,12 +1874,10 @@ func nativeArrayMethod(instance *object.Instance, methodName string, args []obje
 
 	case "sort":
 		// Create a copy and sort it (non-mutating, matches Carrion semantics)
-		n := len(arr.Elements)
-		sorted := make([]object.Object, n)
-		copy(sorted, arr.Elements)
-		sort.SliceStable(sorted, func(i, j int) bool {
-			return objectLess(sorted[i], sorted[j])
-		})
+		sorted, err := sortedCopy(arr.Elements)
+		if err != nil {
+			return newErrorWithTrace("%s", ctx.Node, ctx, err.(*object.Error).Message), true
+		}
 		return wrapArrayInstance(instance.Grimoire, &object.Array{Elements: sorted}), true
 
 	case "contains":
@@ -2023,7 +1886,7 @@ func nativeArrayMethod(instance *object.Instance, methodName string, args []obje
 		}
 		target := args[0]
 		for _, elem := range arr.Elements {
-			if objectEquals(elem, target) {
+			if valuesEqual(elem, target) {
 				return TRUE, true
 			}
 		}
@@ -2035,7 +1898,7 @@ func nativeArrayMethod(instance *object.Instance, methodName string, args []obje
 		}
 		target := args[0]
 		for i, elem := range arr.Elements {
-			if objectEquals(elem, target) {
+			if valuesEqual(elem, target) {
 				return object.NewInteger(int64(i)), true
 			}
 		}
@@ -2049,7 +1912,7 @@ func nativeArrayMethod(instance *object.Instance, methodName string, args []obje
 		found := false
 		newElements := make([]object.Object, 0, len(arr.Elements))
 		for _, elem := range arr.Elements {
-			if !found && objectEquals(elem, target) {
+			if !found && valuesEqual(elem, target) {
 				found = true
 				continue
 			}
@@ -2091,60 +1954,92 @@ func nativeArrayMethod(instance *object.Instance, methodName string, args []obje
 }
 
 // objectLess compares two objects for sort ordering (less-than).
-func objectLess(a, b object.Object) bool {
-	a = unwrapPrimitive(a)
-	b = unwrapPrimitive(b)
-
-	switch av := a.(type) {
-	case *object.Integer:
-		if bv, ok := b.(*object.Integer); ok {
-			return av.Value < bv.Value
-		}
-		if bv, ok := b.(*object.Float); ok {
-			return float64(av.Value) < bv.Value
-		}
-	case *object.Float:
-		if bv, ok := b.(*object.Float); ok {
-			return av.Value < bv.Value
-		}
-		if bv, ok := b.(*object.Integer); ok {
-			return av.Value < float64(bv.Value)
-		}
-	case *object.String:
-		if bv, ok := b.(*object.String); ok {
-			return av.Value < bv.Value
+// orderOf is the language's single ordering: numbers by value (integers
+// exactly), strings lexically. ok is false when a and b have no order.
+func orderOf(a, b object.Object) (int, bool) {
+	a, b = unwrapPrimitive(a), unwrapPrimitive(b)
+	if x, ok := a.(*object.Integer); ok {
+		if y, ok := b.(*object.Integer); ok {
+			return cmp.Compare(x.Value, y.Value), true
 		}
 	}
-	return false
+	if isNumeric(a) && isNumeric(b) {
+		return cmp.Compare(toFloat(a), toFloat(b)), true
+	}
+	if x, ok := a.(*object.String); ok {
+		if y, ok := b.(*object.String); ok {
+			return strings.Compare(x.Value, y.Value), true
+		}
+	}
+	return 0, false
 }
 
-// objectEquals compares two objects for equality.
-func objectEquals(a, b object.Object) bool {
-	a = unwrapPrimitive(a)
-	b = unwrapPrimitive(b)
-
-	switch av := a.(type) {
-	case *object.Integer:
-		if bv, ok := b.(*object.Integer); ok {
-			return av.Value == bv.Value
+// sortedCopy returns items stably sorted, or an error naming the first pair
+// of values that cannot be compared.
+func sortedCopy(items []object.Object) ([]object.Object, object.Object) {
+	out := slices.Clone(items)
+	var bad object.Object
+	slices.SortStableFunc(out, func(a, b object.Object) int {
+		c, ok := orderOf(a, b)
+		if !ok && bad == nil {
+			bad = newError("cannot compare %s and %s", getObjectTypeString(a), getObjectTypeString(b))
 		}
-	case *object.Float:
-		if bv, ok := b.(*object.Float); ok {
-			return av.Value == bv.Value
-		}
-	case *object.String:
-		if bv, ok := b.(*object.String); ok {
-			return av.Value == bv.Value
-		}
-	case *object.Boolean:
-		if bv, ok := b.(*object.Boolean); ok {
-			return av.Value == bv.Value
-		}
-	case *object.None:
-		_, ok := b.(*object.None)
-		return ok
+		return c
+	})
+	if bad != nil {
+		return nil, bad
 	}
-	return a == b
+	return out, nil
+}
+
+// iterableItems materializes anything a for loop accepts, except iterator
+// instances, as a slice.
+func iterableItems(v object.Object) ([]object.Object, bool) {
+	switch c := unwrapPrimitive(v).(type) {
+	case *object.Array:
+		return c.Elements, true
+	case *object.Tuple:
+		return c.Elements, true
+	case *object.String:
+		out := make([]object.Object, 0, len(c.Value))
+		for _, r := range c.Value {
+			out = append(out, &object.String{Value: string(r)})
+		}
+		return out, true
+	case *object.Hash:
+		pairs := c.OrderedPairs()
+		out := make([]object.Object, len(pairs))
+		for i, p := range pairs {
+			out[i] = p.Key
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// extremum implements min and max: one iterable argument, or several values.
+func extremum(name string, want int, args []object.Object) object.Object {
+	items := args
+	if len(args) == 1 {
+		var ok bool
+		if items, ok = iterableItems(args[0]); !ok {
+			return newError("'%s' object is not iterable", getObjectTypeString(args[0]))
+		}
+	}
+	if len(items) == 0 {
+		return newError("%s() arg is an empty sequence", name)
+	}
+	best := items[0]
+	for _, item := range items[1:] {
+		c, ok := orderOf(item, best)
+		if !ok {
+			return newError("cannot compare %s and %s", getObjectTypeString(item), getObjectTypeString(best))
+		}
+		if c == want {
+			best = item
+		}
+	}
+	return best
 }
 
 func evalGrimoireMethodCall(
@@ -2166,10 +2061,10 @@ func evalGrimoireMethodCall(
 		similarNames := object.FindSimilarNames(methodName, availableMethods, 3)
 
 		if len(similarNames) > 0 {
-			return newErrorWithTrace("method '%s' not found on %s. Did you mean '%s'?",
+			return newClassedError("AttributeError", "method '%s' not found on %s. Did you mean '%s'?",
 				ctx.Node, ctx, methodName, instance.Grimoire.Name, similarNames[0])
 		}
-		return newErrorWithTrace("method '%s' not found on %s",
+		return newClassedError("AttributeError", "method '%s' not found on %s",
 			ctx.Node, ctx, methodName, instance.Grimoire.Name)
 	}
 
@@ -2183,27 +2078,39 @@ func evalGrimoireMethodCall(
 			ctx.Node, ctx, methodName)
 	}
 
-	// Create isolated method environment
-	methodEnv := object.NewEnclosedEnvironment(instance.Env)
+	return callMethod(instance, method, methodName, args, nil, ctx.Node, ctx)
+}
+
+// callMethod runs a grimoire method on an instance. Every method call path
+// (obj.m(), bound methods, the iterator protocol) goes through here, so a
+// method body always sees the same scope: its definition environment plus self.
+func callMethod(
+	instance *object.Instance,
+	method *object.Function,
+	name string,
+	pos []object.Object,
+	named map[string]object.Object,
+	node ast.Node,
+	ctx *CallContext,
+) object.Object {
+	if len(named) == 0 {
+		if result, handled := nativeArrayMethod(instance, name, pos, ctx); handled {
+			return result
+		}
+	}
+	methodEnv := object.NewEnclosedEnvironment(method.Env)
 	methodEnv.Set("self", instance)
-
-	// Find which grimoire owns this method for proper super resolution
-	// This enables multi-level inheritance by tracking method ownership
-	methodOwner := findMethodOwner(instance, methodName, method)
-
-	// Create method context
+	owner := findMethodOwner(instance, name, method)
 	methodCtx := &CallContext{
-		FunctionName:   methodOwner.Name + "." + methodName,
+		FunctionName:   owner.Name + "." + name,
 		Node:           ctx.Node,
 		Parent:         ctx,
 		env:            methodEnv,
-		MethodGrimoire: methodOwner,
+		MethodGrimoire: owner,
 	}
-
-	// Bind arguments using the common helper function
-	bindMethodParameters(method, args, methodEnv, methodCtx, true)
-
-	// Execute with bounds checking for recursive calls
+	if err := bindArguments(method, methodEnv, pos, named, true, methodCtx.FunctionName, node, ctx); err != nil {
+		return err
+	}
 	return evalWithRecursionLimit(method.Body, methodEnv, method, methodCtx, 0)
 }
 
@@ -2229,597 +2136,265 @@ func findMethodOwner(instance *object.Instance, methodName string, method *objec
 	return instance.Grimoire
 }
 
-// evalBoundMethodCall executes a bound method call with proper context tracking
-// Sets MethodGrimoire to enable correct super resolution in inheritance hierarchies
-func evalBoundMethodCall(
-	boundMethod *object.BoundMethod,
-	args []object.Object,
-	env *object.Environment,
-	ctx *CallContext,
-) object.Object {
-	// For bound methods, use the stored method directly with proper environment
-	method := boundMethod.Method
-	instance := boundMethod.Instance
-	methodName := boundMethod.Name
-
-	// Fast path: native Go implementation for Array methods
-	if result, handled := nativeArrayMethod(instance, methodName, args, ctx); handled {
-		return result
-	}
-
-	// Create isolated method environment from the method's original environment, not instance env
-	methodEnv := object.NewEnclosedEnvironment(method.Env)
-	methodEnv.Set("self", instance)
-
-	// Find which grimoire owns this method for proper super resolution
-	// This enables multi-level inheritance by tracking method ownership
-	methodOwner := findMethodOwner(instance, methodName, method)
-
-	// Create method context
-	methodCtx := &CallContext{
-		FunctionName:   methodOwner.Name + "." + methodName,
-		Node:           ctx.Node,
-		Parent:         ctx,
-		env:            methodEnv,
-		depth:          ctx.depth + 1,
-		MethodGrimoire: methodOwner,
-	}
-
-	// Bind arguments using the common helper function
-	bindMethodParameters(method, args, methodEnv, methodCtx, true)
-
-	// Execute with bounds checking for recursive calls
-	return evalWithRecursionLimit(method.Body, methodEnv, method, methodCtx, 0)
-}
-
-// recursionDepths is defined at the top of the file
-
 func evalWithRecursionLimit(
 	body *ast.BlockStatement,
 	env *object.Environment,
 	method *object.Function,
 	ctx *CallContext,
-	depth int,
+	_ int,
 ) object.Object {
-	// Get current depth or start at provided depth
-	currentDepth, exists := recursionDepths[body]
-	if !exists {
-		currentDepth = depth
-	}
-
-	// Increment and check
-	recursionDepths[body] = currentDepth + 1
-	if recursionDepths[body] > MAX_CALL_DEPTH {
-		recursionDepths[body]-- // Clean up
-		return newErrorWithTrace("maximum recursion depth exceeded (limit: %d)",
+	ctx.depth = frameDepth(ctx.Parent) + 1
+	if ctx.depth > MAX_CALL_DEPTH {
+		return newClassedError("RecursionError", "maximum recursion depth exceeded (limit: %d)",
 			body, ctx, MAX_CALL_DEPTH)
 	}
-
-	// Evaluate with depth tracking
-	result := Eval(body, env, ctx)
-
-	// Clean up
-	recursionDepths[body]--
-	if recursionDepths[body] <= 0 {
-		delete(recursionDepths, body)
-	}
-
-	return unwrapReturnValue(result)
+	return unwrapReturnValue(Eval(body, env, ctx))
 }
 
+// frameDepth is the call depth of the nearest enclosing function frame.
+// Depth lives on the context chain, which each goroutine owns, so no
+// shared state is touched.
+func frameDepth(ctx *CallContext) int {
+	for c := ctx; c != nil; c = c.Parent {
+		if c.depth > 0 {
+			return c.depth
+		}
+	}
+	return 0
+}
+
+// evalCallExpression calls fn with positional arguments only.
 func evalCallExpression(
 	fn object.Object,
 	args []object.Object,
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	// ── 1.  Propagate existing errors, don't try to "call" them ───────────────
-	if isError(fn) {
-		return fn
-	}
-	for _, a := range args {
-		if isError(a) {
-			return a
-		}
-	}
-
-	// ── 2.  Normal dispatch ───────────────────────────────────────────────────
-	switch fnTyped := fn.(type) {
-
-	case *object.Function:
-		// Type checking before function call
-		if typeErr := checkParameterTypes(fnTyped, args, ctx); typeErr != nil {
-			return typeErr
-		}
-
-		// use the correctly typed value as the map key
-		fun := fnTyped // alias for brevity
-
-		callCtx, ok := callStack[fun] // was callStack[fn]
-		if !ok {
-			callCtx = &CallContext{depth: 0, env: env}
-			callStack[fun] = callCtx // was callStack[fn]
-		}
-		callCtx.depth++
-		if callCtx.depth > MAX_CALL_DEPTH {
-			callCtx.depth--
-			return newErrorWithTrace(
-				"maximum recursion depth exceeded (%d)", ctx.Node, ctx, MAX_CALL_DEPTH)
-		}
-
-		global := getGlobalEnv(fun.Env, ctx)
-		extended := extendFunctionEnv(fun, args, global, ctx)
-
-		// we don’t know the spell’s name here; fall back to the caller’s ctx
-		funcName := ctx.FunctionName
-		if funcName == "" {
-			funcName = "<anonymous>"
-		}
-
-		fnCtx := &CallContext{
-			FunctionName: funcName,
-			Node:         fun.Body,
-			Parent:       ctx,
-			env:          extended,
-		}
-
-		evaluated := Eval(fun.Body, extended, fnCtx)
-
-		callCtx.depth--
-		if callCtx.depth == 0 {
-			delete(callStack, fun) // was delete(callStack, fn)
-		}
-		return unwrapReturnValue(evaluated)
-	case *object.BoundMethod:
-		// Use a special version of evalGrimoireMethodCall that uses the stored method
-		return evalBoundMethodCall(fnTyped, args, env, ctx)
-
-	case *object.StaticMethod:
-		return evalStaticMethodCall(fnTyped.Grimoire, fnTyped.Name, args, env, ctx)
-
-	case *object.Grimoire:
-		if fnTyped.IsArcane {
-			return newErrorWithTrace(
-				"cannot instantiate arcane grimoire: %s", ctx.Node, ctx, fnTyped.Name)
-		}
-
-		instance := &object.Instance{
-			Grimoire: fnTyped,
-			Env:      object.NewEnclosedEnvironment(fnTyped.Env),
-		}
-
-		if fnTyped.InitMethod != nil {
-			global := getGlobalEnv(fnTyped.Env, ctx)
-			extended := extendFunctionEnv(fnTyped.InitMethod, args, global, ctx)
-			extended.Set("self", instance)
-
-			initCtx := &CallContext{
-				FunctionName:   fnTyped.Name + ".init",
-				Node:           fnTyped.InitMethod.Body,
-				Parent:         ctx,
-				env:            extended,
-				MethodGrimoire: fnTyped,
-			}
-			result := Eval(fnTyped.InitMethod.Body, extended, initCtx)
-			if isError(result) {
-				return result
-			}
-		}
-		return instance
-
-	case *object.Builtin:
-		res := fnTyped.Fn(args...)
-		if err, ok := res.(*object.Error); ok {
-			return newErrorWithTrace(err.Message, ctx.Node, ctx)
-		}
-		// Wrap string results from input functions in String grimoire instances
-		if shouldWrapStringResult(ctx.FunctionName) {
-			if stringObj, isString := res.(*object.String); isString {
-				return wrapPrimitive(stringObj, env, ctx)
-			}
-		}
-		// Wrap array results from pairs() function so they have access to methods
-		if ctx.FunctionName == "pairs" {
-			if arrayObj, isArray := res.(*object.Array); isArray {
-				return wrapPrimitive(arrayObj, env, ctx)
-			}
-		}
-		return res
-
-	default:
-		return newErrorWithTrace(
-			"not a function: %s (in file %s)",
-			ctx.Node, ctx, fn.Type(), getSourcePosition(ctx.Node).Filename)
-	}
+	return evalCallExpressionWithNamed(fn, args, nil, env, ctx, ctx.Node)
 }
 
-// evalCallExpressionWithNamed handles function calls with both positional and named arguments
+// evalCallExpressionWithNamed is the single entry point for calling anything.
 func evalCallExpressionWithNamed(
 	fn object.Object,
-	positionalArgs []object.Object,
-	namedArgs map[string]object.Object,
+	pos []object.Object,
+	named map[string]object.Object,
 	env *object.Environment,
 	ctx *CallContext,
 	node ast.Node,
 ) object.Object {
-	// If no named arguments, fall back to the simpler version
-	if len(namedArgs) == 0 {
-		return evalCallExpression(fn, positionalArgs, env, ctx)
-	}
-
-	// Propagate existing errors
 	if isError(fn) {
 		return fn
 	}
-	for _, a := range positionalArgs {
+	for _, a := range pos {
 		if isError(a) {
 			return a
 		}
 	}
 
-	switch fnTyped := fn.(type) {
+	switch f := fn.(type) {
 	case *object.Function:
-		// Type checking before function call
-		if typeErr := checkParameterTypes(fnTyped, positionalArgs, ctx); typeErr != nil {
-			return typeErr
+		depth := frameDepth(ctx) + 1
+		if depth > MAX_CALL_DEPTH {
+			return newClassedError("RecursionError", "maximum recursion depth exceeded (%d)", ctx.Node, ctx, MAX_CALL_DEPTH)
 		}
-
-		fun := fnTyped
-		callCtx, ok := callStack[fun]
-		if !ok {
-			callCtx = &CallContext{depth: 0, env: env}
-			callStack[fun] = callCtx
+		name := ctx.FunctionName
+		if name == "" {
+			name = "<anonymous>"
 		}
-		callCtx.depth++
-		if callCtx.depth > MAX_CALL_DEPTH {
-			callCtx.depth--
-			return newErrorWithTrace(
-				"maximum recursion depth exceeded (%d)", ctx.Node, ctx, MAX_CALL_DEPTH)
-		}
-
-		global := getGlobalEnv(fun.Env, ctx)
-		extended, err := extendFunctionEnvWithNamed(fun, positionalArgs, namedArgs, global, ctx, node)
-		if err != nil {
-			callCtx.depth--
-			if callCtx.depth == 0 {
-				delete(callStack, fun)
-			}
+		extended := object.NewEnclosedEnvironment(f.Env)
+		if err := bindArguments(f, extended, pos, named, false, name, node, ctx); err != nil {
 			return err
 		}
-
-		funcName := ctx.FunctionName
-		if funcName == "" {
-			funcName = "<anonymous>"
-		}
-
 		fnCtx := &CallContext{
-			FunctionName: funcName,
-			Node:         fun.Body,
+			FunctionName: name,
+			Node:         f.Body,
 			Parent:       ctx,
 			env:          extended,
+			depth:        depth,
 		}
-
-		evaluated := Eval(fun.Body, extended, fnCtx)
-
-		callCtx.depth--
-		if callCtx.depth == 0 {
-			delete(callStack, fun)
-		}
-		return unwrapReturnValue(evaluated)
+		return unwrapReturnValue(Eval(f.Body, extended, fnCtx))
 
 	case *object.BoundMethod:
-		return evalBoundMethodCallWithNamed(fnTyped, positionalArgs, namedArgs, env, ctx, node)
+		return callMethod(f.Instance, f.Method, f.Name, pos, named, node, ctx)
 
 	case *object.StaticMethod:
-		// For static methods, convert named args to positional for now
-		// (could be enhanced later)
-		return evalStaticMethodCall(fnTyped.Grimoire, fnTyped.Name, positionalArgs, env, ctx)
+		return evalStaticMethodCall(f.Grimoire, f.Name, pos, named, env, ctx)
 
 	case *object.Grimoire:
-		if fnTyped.IsArcane {
-			return newErrorWithTrace(
-				"cannot instantiate arcane grimoire: %s", ctx.Node, ctx, fnTyped.Name)
+		if f.IsArcane {
+			return newErrorWithTrace("cannot instantiate arcane grimoire: %s", ctx.Node, ctx, f.Name)
 		}
-
-		instance := &object.Instance{
-			Grimoire: fnTyped,
-			Env:      object.NewEnclosedEnvironment(fnTyped.Env),
+		instance := object.NewInstance(f)
+		if f.InitMethod == nil {
+			if len(pos) > 0 || len(named) > 0 {
+				return newClassedError("TypeError", "%s() takes no arguments", ctx.Node, ctx, f.Name)
+			}
+			return instance
 		}
-
-		if fnTyped.InitMethod != nil {
-			global := getGlobalEnv(fnTyped.Env, ctx)
-			extended, err := extendFunctionEnvWithNamed(fnTyped.InitMethod, positionalArgs, namedArgs, global, ctx, node)
-			if err != nil {
-				return err
-			}
-			extended.Set("self", instance)
-
-			initCtx := &CallContext{
-				FunctionName:   fnTyped.Name + ".init",
-				Node:           fnTyped.InitMethod.Body,
-				Parent:         ctx,
-				env:            extended,
-				MethodGrimoire: fnTyped,
-			}
-			result := Eval(fnTyped.InitMethod.Body, extended, initCtx)
-			if isError(result) {
-				return result
-			}
+		depth := frameDepth(ctx) + 1
+		if depth > MAX_CALL_DEPTH {
+			return newClassedError("RecursionError", "maximum recursion depth exceeded (%d)", ctx.Node, ctx, MAX_CALL_DEPTH)
+		}
+		extended := object.NewEnclosedEnvironment(f.InitMethod.Env)
+		extended.Set("self", instance)
+		if err := bindArguments(f.InitMethod, extended, pos, named, true, f.Name, node, ctx); err != nil {
+			return err
+		}
+		initCtx := &CallContext{
+			FunctionName:   f.Name + ".init",
+			Node:           f.InitMethod.Body,
+			Parent:         ctx,
+			env:            extended,
+			depth:          depth,
+			MethodGrimoire: f,
+		}
+		if result := Eval(f.InitMethod.Body, extended, initCtx); isError(result) {
+			return result
 		}
 		return instance
 
 	case *object.Builtin:
-		// Builtins don't support named arguments currently
-		res := fnTyped.Fn(positionalArgs...)
+		if len(named) > 0 {
+			return newErrorWithTrace("%s() does not accept keyword arguments", ctx.Node, ctx, ctx.FunctionName)
+		}
+		res := f.Fn(pos...)
 		if err, ok := res.(*object.Error); ok {
-			return newErrorWithTrace(err.Message, ctx.Node, ctx)
-		}
-		if shouldWrapStringResult(ctx.FunctionName) {
-			if stringObj, isString := res.(*object.String); isString {
-				return wrapPrimitive(stringObj, env, ctx)
-			}
-		}
-		if ctx.FunctionName == "pairs" {
-			if arrayObj, isArray := res.(*object.Array); isArray {
-				return wrapPrimitive(arrayObj, env, ctx)
-			}
+			return newErrorWithTrace("%s", ctx.Node, ctx, err.Message)
 		}
 		return res
 
 	default:
-		return newErrorWithTrace(
-			"not a function: %s (in file %s)",
-			ctx.Node, ctx, fn.Type(), getSourcePosition(ctx.Node).Filename)
+		return newClassedError("TypeError", "'%s' object is not callable", ctx.Node, ctx, getObjectTypeString(fn))
 	}
 }
 
-// extendFunctionEnvWithNamed creates a new environment for a function call,
-// binding parameters with support for both positional and named arguments
-func extendFunctionEnvWithNamed(
+// bindArguments binds a call's arguments into env. It is the only place the
+// rules live: too many or too few arguments, unknown or duplicate keywords,
+// defaults (always evaluated in the function's definition scope), *args, and
+// parameter type hints.
+func bindArguments(
 	fn *object.Function,
-	positionalArgs []object.Object,
-	namedArgs map[string]object.Object,
-	global *object.Environment,
-	ctx *CallContext,
-	node ast.Node,
-) (*object.Environment, object.Object) {
-	env := object.NewEnclosedEnvironment(fn.Env)
-
-	// Build a map of parameter names to their indices and default values
-	type paramInfo struct {
-		index        int
-		hasDefault   bool
-		defaultValue ast.Expression
-	}
-	paramMap := make(map[string]paramInfo)
-	paramOrder := []string{} // Preserve parameter order
-
-	for i, pExpr := range fn.Parameters {
-		var name string
-		var hasDefault bool
-		var defaultValue ast.Expression
-
-		switch param := pExpr.(type) {
-		case *ast.Identifier:
-			name = param.Value
-		case *ast.Parameter:
-			name = param.Name.Value
-			if param.DefaultValue != nil {
-				hasDefault = true
-				defaultValue = param.DefaultValue
-			}
-		default:
-			continue
-		}
-
-		paramMap[name] = paramInfo{
-			index:        i,
-			hasDefault:   hasDefault,
-			defaultValue: defaultValue,
-		}
-		paramOrder = append(paramOrder, name)
-	}
-
-	// Check for unknown keyword arguments
-	for name := range namedArgs {
-		if _, exists := paramMap[name]; !exists {
-			return nil, newErrorWithTrace("unknown keyword argument: %s", node, ctx, name)
-		}
-	}
-
-	// Bind parameters in order
-	positionalIndex := 0
-	for _, paramName := range paramOrder {
-		info := paramMap[paramName]
-
-		// Check if this parameter was passed by name
-		if namedVal, hasNamed := namedArgs[paramName]; hasNamed {
-			// Check if it was also passed positionally
-			if positionalIndex <= info.index && info.index < len(positionalArgs) {
-				return nil, newErrorWithTrace(
-					"parameter '%s' got multiple values (positional and keyword)",
-					node, ctx, paramName)
-			}
-			env.Set(paramName, namedVal)
-		} else if positionalIndex < len(positionalArgs) {
-			// Use positional argument
-			env.Set(paramName, positionalArgs[positionalIndex])
-			positionalIndex++
-		} else if info.hasDefault {
-			// Use default value
-			switch dv := info.defaultValue.(type) {
-			case *ast.Identifier:
-				if val, ok := global.Get(dv.Value); ok {
-					env.Set(paramName, val)
-				} else {
-					env.Set(paramName,
-						newErrorWithTrace("identifier not found: %s", dv, ctx, dv.Value))
-				}
-			default:
-				env.Set(paramName, Eval(info.defaultValue, fn.Env, ctx))
-			}
-		} else {
-			// No value provided, use NONE
-			env.Set(paramName, NONE)
-		}
-	}
-
-	// Store type hints for parameters if present
-	for _, pExpr := range fn.Parameters {
-		if param, ok := pExpr.(*ast.Parameter); ok {
-			if param.TypeHint != nil {
-				if typeHintIdent, ok := param.TypeHint.(*ast.Identifier); ok {
-					typeHintKey := "__type_hint__" + param.Name.Value
-					env.Set(typeHintKey, &object.String{Value: typeHintIdent.Value})
-				}
-			}
-		}
-	}
-
-	return env, nil
-}
-
-// evalBoundMethodCallWithNamed handles bound method calls with named arguments
-func evalBoundMethodCallWithNamed(
-	bm *object.BoundMethod,
-	positionalArgs []object.Object,
-	namedArgs map[string]object.Object,
 	env *object.Environment,
-	ctx *CallContext,
-	node ast.Node,
-) object.Object {
-	instance := bm.Instance
-	method := bm.Method
-
-	// Fast path: native Go implementation for Array methods (when no named args)
-	if len(namedArgs) == 0 {
-		if result, handled := nativeArrayMethod(instance, bm.Name, positionalArgs, ctx); handled {
-			return result
-		}
-	}
-
-	// Create method environment
-	methodEnv := object.NewEnclosedEnvironment(instance.Grimoire.Env)
-	methodEnv.Set("self", instance)
-
-	// Find the grimoire that owns this method for proper super resolution
-	methodOwner := findMethodOwner(instance, bm.Name, method)
-
-	methodCtx := &CallContext{
-		FunctionName:   instance.Grimoire.Name + "." + bm.Name,
-		Node:           method.Body,
-		Parent:         ctx,
-		env:            methodEnv,
-		depth:          ctx.depth + 1,
-		MethodGrimoire: methodOwner,
-	}
-
-	// Bind arguments using the new helper function that handles named args
-	if err := bindMethodParametersWithNamed(method, positionalArgs, namedArgs, methodEnv, methodCtx, true, node); err != nil {
-		return err
-	}
-
-	// Execute with bounds checking for recursive calls
-	return evalWithRecursionLimit(method.Body, methodEnv, method, methodCtx, 0)
-}
-
-// bindMethodParametersWithNamed binds arguments to method parameters with named argument support
-func bindMethodParametersWithNamed(
-	method *object.Function,
-	positionalArgs []object.Object,
-	namedArgs map[string]object.Object,
-	methodEnv *object.Environment,
-	methodCtx *CallContext,
+	pos []object.Object,
+	named map[string]object.Object,
 	skipSelf bool,
+	name string,
 	node ast.Node,
+	ctx *CallContext,
 ) object.Object {
-	// Build parameter info map
-	type paramInfo struct {
-		index        int
-		hasDefault   bool
-		defaultValue ast.Expression
-		isSelf       bool
+	fail := func(format string, args ...any) object.Object {
+		if ctx == nil || node == nil {
+			return &object.Error{Message: fmt.Sprintf(format, args...)}
+		}
+		return newClassedError("TypeError", format, node, ctx, args...)
 	}
-	paramMap := make(map[string]paramInfo)
-	paramOrder := []string{}
 
-	for i, pExpr := range method.Parameters {
-		var name string
-		var hasDefault bool
-		var defaultValue ast.Expression
-
-		switch param := pExpr.(type) {
+	type paramSpec struct {
+		name     string
+		def      ast.Expression
+		hint     ast.Expression
+		variadic bool
+	}
+	specs := make([]paramSpec, 0, len(fn.Parameters))
+	declared := make(map[string]bool, len(fn.Parameters))
+	maxPositional := 0
+	hasVariadic := false
+	for _, pExpr := range fn.Parameters {
+		var spec paramSpec
+		switch p := pExpr.(type) {
 		case *ast.Identifier:
-			name = param.Value
+			spec.name = p.Value
 		case *ast.Parameter:
-			name = param.Name.Value
-			if param.DefaultValue != nil {
-				hasDefault = true
-				defaultValue = param.DefaultValue
-			}
+			spec = paramSpec{name: p.Name.Value, def: p.DefaultValue, hint: p.TypeHint, variadic: p.Variadic}
 		default:
 			continue
 		}
-
-		paramMap[name] = paramInfo{
-			index:        i,
-			hasDefault:   hasDefault,
-			defaultValue: defaultValue,
-			isSelf:       name == "self",
-		}
-		paramOrder = append(paramOrder, name)
-	}
-
-	// Check for unknown keyword arguments
-	for name := range namedArgs {
-		if _, exists := paramMap[name]; !exists {
-			return newErrorWithTrace("unknown keyword argument: %s", node, methodCtx, name)
-		}
-	}
-
-	// Bind parameters
-	positionalIndex := 0
-	for _, paramName := range paramOrder {
-		info := paramMap[paramName]
-
-		// Skip self parameter if requested
-		if skipSelf && info.isSelf {
+		if skipSelf && spec.name == "self" {
 			continue
 		}
-
-		// Check if this parameter was passed by name
-		if namedVal, hasNamed := namedArgs[paramName]; hasNamed {
-			// Check for duplicate positional/named
-			effectiveIndex := info.index
-			if skipSelf && info.index > 0 {
-				// Adjust index if we skipped self
-				for _, pName := range paramOrder[:info.index] {
-					if paramMap[pName].isSelf {
-						effectiveIndex--
-						break
-					}
-				}
-			}
-			if positionalIndex <= effectiveIndex && effectiveIndex < len(positionalArgs) {
-				return newErrorWithTrace(
-					"parameter '%s' got multiple values (positional and keyword)",
-					node, methodCtx, paramName)
-			}
-			methodEnv.Set(paramName, namedVal)
-		} else if positionalIndex < len(positionalArgs) {
-			// Use positional argument
-			methodEnv.Set(paramName, positionalArgs[positionalIndex])
-			positionalIndex++
-		} else if info.hasDefault {
-			// Use default value
-			methodEnv.Set(paramName, Eval(info.defaultValue, method.Env, methodCtx))
-		} else {
-			// No value provided, use NONE
-			methodEnv.Set(paramName, NONE)
+		specs = append(specs, spec)
+		if spec.variadic {
+			hasVariadic = true
+			continue
+		}
+		declared[spec.name] = true
+		if !hasVariadic {
+			maxPositional++
 		}
 	}
 
+	if len(named) > 0 {
+		unknown := []string{}
+		for k := range named {
+			if !declared[k] {
+				unknown = append(unknown, k)
+			}
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			return fail("%s() got an unexpected keyword argument '%s'", name, unknown[0])
+		}
+	}
+	if !hasVariadic && len(pos) > maxPositional {
+		return fail("%s() takes %d positional argument%s but %d %s given",
+			name, maxPositional, plural(maxPositional), len(pos), wasWere(len(pos)))
+	}
+
+	posIdx := 0
+	afterVariadic := false
+	for _, p := range specs {
+		if p.variadic {
+			rest := make([]object.Object, len(pos)-posIdx)
+			copy(rest, pos[posIdx:])
+			env.Set(p.name, &object.Tuple{Elements: rest})
+			posIdx = len(pos)
+			afterVariadic = true
+			continue
+		}
+		val, isNamed := named[p.name]
+		provided := true
+		switch {
+		case !afterVariadic && posIdx < len(pos):
+			if isNamed {
+				return fail("%s() got multiple values for argument '%s'", name, p.name)
+			}
+			val = pos[posIdx]
+			posIdx++
+		case isNamed:
+		case p.def != nil:
+			val = Eval(p.def, fn.Env, ctx)
+			if isError(val) {
+				return val
+			}
+			provided = false
+		default:
+			return fail("%s() missing required argument '%s'", name, p.name)
+		}
+		if p.hint != nil {
+			expected := getTypeString(p.hint)
+			if provided && !isTypeCompatible(expected, getObjectTypeString(val)) {
+				return fail("%s() argument '%s' expects %s but got %s",
+					name, p.name, expected, getObjectTypeString(val))
+			}
+			env.Set("__type_hint__"+p.name, &object.String{Value: expected})
+		}
+		env.Set(p.name, val)
+	}
 	return nil
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func wasWere(n int) string {
+	if n == 1 {
+		return "was"
+	}
+	return "were"
 }
 
 func evalDotExpression(
@@ -2954,20 +2529,36 @@ func evalDotExpression(
 		case "message":
 			return &object.String{Value: caughtErr.GetMessage()}
 		case "type":
-			if errWithTrace, ok := caughtErr.OriginalError.(*object.ErrorWithTrace); ok {
-				if errWithTrace.CustomDetails != nil {
-					if errorType, exists := errWithTrace.CustomDetails["errorType"]; exists {
-						return errorType
-					}
-				}
-			}
-			if customErr, ok := caughtErr.OriginalError.(*object.CustomError); ok {
-				return &object.String{Value: customErr.Name}
-			}
-			return &object.String{Value: "Error"}
+			name, _ := errorClass(caughtErr.OriginalError)
+			return &object.String{Value: name}
 		default:
-			return newErrorWithTrace("CaughtError has no property: %s", node, ctx, node.Right.Value)
+			return newClassedError("AttributeError", "CaughtError has no property: %s", node, ctx, node.Right.Value)
 		}
+	}
+
+	if lk, ok := leftObj.(*object.Lock); ok {
+		switch node.Right.Value {
+		case "acquire":
+			return &object.Builtin{Fn: func(args ...object.Object) object.Object {
+				lk.Acquire()
+				return NONE
+			}}
+		case "release":
+			return &object.Builtin{Fn: func(args ...object.Object) object.Object {
+				if !lk.Release() {
+					return newError("release of unlocked Lock")
+				}
+				return NONE
+			}}
+		}
+		return newClassedError("AttributeError", "Lock has no method '%s'", node, ctx, node.Right.Value)
+	}
+
+	if h, ok := leftObj.(*object.Hash); ok {
+		if m := hashMethod(h, node.Right.Value); m != nil {
+			return m
+		}
+		return newClassedError("AttributeError", "dict has no method '%s'", node, ctx, node.Right.Value)
 	}
 
 	// Wrap primitives on demand for method access (e.g., "hello".upper())
@@ -2993,9 +2584,9 @@ func evalDotExpression(
 		suggCtx := object.BuildSuggestionContext(instance, fieldOrMethodName, env)
 		suggestion := object.FormatSuggestion(suggCtx)
 		if suggestion != "" {
-			return newErrorWithTrace("undefined property or method: %s. %s", node, ctx, fieldOrMethodName, suggestion)
+			return newClassedError("AttributeError", "undefined property or method: %s. %s", node, ctx, fieldOrMethodName, suggestion)
 		}
-		return newErrorWithTrace("undefined property or method: %s", node, ctx, fieldOrMethodName)
+		return newClassedError("AttributeError", "undefined property or method: %s", node, ctx, fieldOrMethodName)
 	}
 
 	if method.IsPrivate && !sameClass(env, instance.Grimoire) {
@@ -3071,26 +2662,24 @@ func evalHashLiteral(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	pairs := make(map[object.HashKey]object.HashPair)
-	for keyNode, valueNode := range node.Pairs {
+	hash := object.NewHash()
+	for _, keyNode := range node.Keys {
 		key := Eval(keyNode, env, ctx)
 		if isError(key) {
 			return key
 		}
-		// Unwrap primitives that may have been wrapped in Instance objects
 		unwrappedKey := unwrapPrimitive(key)
 		hashKey, ok := unwrappedKey.(object.Hashable)
 		if !ok {
 			return newErrorWithTrace("unusable as hash key: %s", node, ctx, unwrappedKey.Type())
 		}
-		value := Eval(valueNode, env, ctx)
+		value := Eval(node.Pairs[keyNode], env, ctx)
 		if isError(value) {
 			return value
 		}
-		hashed := hashKey.HashKey()
-		pairs[hashed] = object.HashPair{Key: unwrappedKey, Value: value}
+		hash.Set(hashKey.HashKey(), object.HashPair{Key: unwrappedKey, Value: value})
 	}
-	return &object.Hash{Pairs: pairs}
+	return hash
 }
 
 func evalTupleLiteral(
@@ -3190,10 +2779,10 @@ func evalTupleIndexExpression(
 	if idx < 0 || idx >= len(tupleObj.Elements) {
 		tupleLen := len(tupleObj.Elements)
 		if tupleLen == 0 {
-			return newErrorWithTrace("index out of bounds: %d (tuple is empty)",
+			return newClassedError("IndexError", "index out of bounds: %d (tuple is empty)",
 				node, ctx, idx)
 		}
-		return newErrorWithTrace("index out of bounds: %d (tuple length: %d, valid indices: 0-%d)",
+		return newClassedError("IndexError", "index out of bounds: %d (tuple length: %d, valid indices: 0-%d)",
 			node, ctx, idx, tupleLen, tupleLen-1)
 	}
 
@@ -3217,7 +2806,8 @@ func evalHashIndexExpression(
 	}
 	pair, ok := hashObject.Pairs[key.HashKey()]
 	if !ok {
-		return NONE
+		return newCustomErrorWithTrace("KeyError", object.Repr(unwrappedIndex), node, ctx,
+			map[string]object.Object{"errorType": &object.String{Value: "KeyError"}})
 	}
 	return pair.Value
 }
@@ -3247,10 +2837,10 @@ func evalArrayIndexExpression(
 
 	if idx < 0 || idx > maxIndex {
 		if maxIndex < 0 {
-			return newErrorWithTrace("index out of bounds: %d (array is empty)",
+			return newClassedError("IndexError", "index out of bounds: %d (array is empty)",
 				node, ctx, idx)
 		}
-		return newErrorWithTrace("index out of bounds: %d (array length: %d, valid indices: 0-%d)",
+		return newClassedError("IndexError", "index out of bounds: %d (array length: %d, valid indices: 0-%d)",
 			node, ctx, idx, maxIndex+1, maxIndex)
 	}
 
@@ -3272,218 +2862,15 @@ func evalStringIndexExpression(
 		return newErrorWithTrace("string index must be INTEGER, got %s", node, ctx, index.Type())
 	}
 
+	strLen := int64(stringObj.Len())
 	idx := intIndex.Value
-	strLen := int64(len(stringObj.Value))
-	maxIndex := strLen - 1
-
-	// Handle negative indices like Python
 	if idx < 0 {
-		idx = strLen + idx
+		idx += strLen
 	}
-
-	if idx < 0 || idx > maxIndex {
-		if strLen == 0 {
-			return newErrorWithTrace("string index out of bounds: %d (string is empty)",
-				node, ctx, idx)
-		}
-		return newErrorWithTrace("string index out of bounds: %d (string length: %d, valid indices: 0-%d)",
-			node, ctx, idx, strLen, maxIndex)
+	if idx < 0 || idx >= strLen {
+		return newClassedError("IndexError", "string index %d out of range (length %d)", node, ctx, intIndex.Value, strLen)
 	}
-
-	// Return a single-character string
-	return &object.String{Value: string(stringObj.Value[idx])}
-}
-
-func evalSliceExpression(left, start, end object.Object, node ast.Node, ctx *CallContext) object.Object {
-	// Unwrap instances to get the underlying primitive values
-	unwrappedLeft := unwrapPrimitive(left)
-	// Also unwrap start and end indices in case they are Integer instances
-	if start != nil {
-		start = unwrapPrimitive(start)
-	}
-	if end != nil {
-		end = unwrapPrimitive(end)
-	}
-
-	switch {
-	case unwrappedLeft.Type() == object.STRING_OBJ:
-		result := evalStringSliceExpression(unwrappedLeft, start, end, node, ctx)
-		// If the original left was an instance, wrap the result back to maintain consistency
-		if left.Type() == object.INSTANCE_OBJ {
-			var currentEnv *object.Environment
-			if ctx != nil && ctx.env != nil {
-				currentEnv = ctx.env
-			} else {
-				currentEnv = object.NewEnvironment()
-			}
-			return wrapPrimitive(result, currentEnv, ctx)
-		}
-		return result
-	case unwrappedLeft.Type() == object.ARRAY_OBJ:
-		return evalArraySliceExpression(unwrappedLeft, start, end, node, ctx)
-	default:
-		return newErrorWithTrace("slice operator not supported: %s", node, ctx, left.Type())
-	}
-}
-
-func evalStringSliceExpression(str, start, end object.Object, node ast.Node, ctx *CallContext) object.Object {
-	stringObj, ok := str.(*object.String)
-	if !ok {
-		return newErrorWithTrace("slice operation not supported on %s", node, ctx, str.Type())
-	}
-
-	strLen := int64(len(stringObj.Value))
-	var startIdx, endIdx int64
-
-	// Handle start index
-	if start != nil {
-		startInt, ok := start.(*object.Integer)
-		if !ok {
-			return newErrorWithTrace("slice start index must be INTEGER, got %s", node, ctx, start.Type())
-		}
-		startIdx = startInt.Value
-		if startIdx < 0 {
-			startIdx = strLen + startIdx
-		}
-	} else {
-		startIdx = 0
-	}
-
-	// Handle end index
-	if end != nil {
-		endInt, ok := end.(*object.Integer)
-		if !ok {
-			return newErrorWithTrace("slice end index must be INTEGER, got %s", node, ctx, end.Type())
-		}
-		endIdx = endInt.Value
-		if endIdx < 0 {
-			endIdx = strLen + endIdx
-		}
-	} else {
-		endIdx = strLen
-	}
-
-	// Bounds checking
-	if startIdx < 0 {
-		startIdx = 0
-	}
-	if endIdx > strLen {
-		endIdx = strLen
-	}
-	if startIdx > endIdx {
-		startIdx = endIdx
-	}
-
-	// Extract substring
-	return &object.String{Value: stringObj.Value[startIdx:endIdx]}
-}
-
-func evalArraySliceExpression(arr, start, end object.Object, node ast.Node, ctx *CallContext) object.Object {
-	arrayObj, ok := arr.(*object.Array)
-	if !ok {
-		return newErrorWithTrace("slice operation not supported on %s", node, ctx, arr.Type())
-	}
-
-	arrLen := int64(len(arrayObj.Elements))
-	var startIdx, endIdx int64
-
-	// Handle start index
-	if start != nil {
-		startInt, ok := start.(*object.Integer)
-		if !ok {
-			return newErrorWithTrace("slice start index must be INTEGER, got %s", node, ctx, start.Type())
-		}
-		startIdx = startInt.Value
-		if startIdx < 0 {
-			startIdx = arrLen + startIdx
-		}
-	} else {
-		startIdx = 0
-	}
-
-	// Handle end index
-	if end != nil {
-		endInt, ok := end.(*object.Integer)
-		if !ok {
-			return newErrorWithTrace("slice end index must be INTEGER, got %s", node, ctx, end.Type())
-		}
-		endIdx = endInt.Value
-		if endIdx < 0 {
-			endIdx = arrLen + endIdx
-		}
-	} else {
-		endIdx = arrLen
-	}
-
-	// Bounds checking
-	if startIdx < 0 {
-		startIdx = 0
-	}
-	if endIdx > arrLen {
-		endIdx = arrLen
-	}
-	if startIdx > endIdx {
-		startIdx = endIdx
-	}
-
-	// Extract subarray
-	newElements := make([]object.Object, endIdx-startIdx)
-	copy(newElements, arrayObj.Elements[startIdx:endIdx])
-	return &object.Array{Elements: newElements}
-}
-
-func extendFunctionEnv(
-	fn *object.Function,
-	args []object.Object,
-	global *object.Environment,
-	ctx *CallContext,
-) *object.Environment {
-	env := object.NewEnclosedEnvironment(fn.Env)
-
-	// Bind parameters: support ast.Identifier or ast.Parameter nodes
-	for i, pExpr := range fn.Parameters {
-		switch param := pExpr.(type) {
-		case *ast.Identifier:
-			name := param.Value
-			if i < len(args) {
-				env.Set(name, args[i])
-			} else {
-				env.Set(name, NONE)
-			}
-		case *ast.Parameter:
-			name := param.Name.Value
-			if i < len(args) {
-				env.Set(name, args[i])
-			} else if param.DefaultValue != nil {
-				// Default value may refer to an identifier or an expression
-				switch dv := param.DefaultValue.(type) {
-				case *ast.Identifier:
-					if val, ok := global.Get(dv.Value); ok {
-						env.Set(name, val)
-					} else {
-						env.Set(name,
-							newErrorWithTrace("identifier not found: %s", dv, ctx, dv.Value))
-					}
-				default:
-					env.Set(name, Eval(param.DefaultValue, fn.Env, ctx))
-				}
-			} else {
-				env.Set(name, NONE)
-			}
-
-			// Store type hint for parameter if present
-			if param.TypeHint != nil {
-				if typeHintIdent, ok := param.TypeHint.(*ast.Identifier); ok {
-					typeHintKey := "__type_hint__" + name
-					env.Set(typeHintKey, &object.String{Value: typeHintIdent.Value})
-				}
-			}
-		default:
-			// Unsupported parameter node
-		}
-	}
-
-	return env
+	return &object.String{Value: stringObj.CharAt(int(idx))}
 }
 
 func evalIdentifier(node *ast.Identifier, env *object.Environment, ctx *CallContext) object.Object {
@@ -3539,9 +2926,9 @@ func evalIdentifier(node *ast.Identifier, env *object.Environment, ctx *CallCont
 	suggCtx := object.BuildSuggestionContext(nil, node.Value, env)
 	suggestion := object.FormatSuggestion(suggCtx)
 	if suggestion != "" {
-		return newErrorWithTrace("identifier not found: %s. %s", node, ctx, node.Value, suggestion)
+		return newClassedError("NameError", "identifier not found: %s. %s", node, ctx, node.Value, suggestion)
 	}
-	return newErrorWithTrace("identifier not found: %s", node, ctx, node.Value)
+	return newClassedError("NameError", "identifier not found: %s", node, ctx, node.Value)
 }
 
 func evalProgram(program *ast.Program, env *object.Environment, ctx *CallContext) object.Object {
@@ -3601,7 +2988,7 @@ func evalProgram(program *ast.Program, env *object.Environment, ctx *CallContext
 		switch result.(type) {
 		case *object.ReturnValue:
 			return result.(*object.ReturnValue).Value
-		case *object.Error, *object.CustomError, *object.ErrorWithTrace:
+		case *object.Error, *object.ErrorWithTrace:
 			return result
 		}
 	}
@@ -3620,7 +3007,7 @@ func evalProgram(program *ast.Program, env *object.Environment, ctx *CallContext
 		switch result.(type) {
 		case *object.ReturnValue:
 			return result.(*object.ReturnValue).Value
-		case *object.Error, *object.CustomError, *object.ErrorWithTrace:
+		case *object.Error, *object.ErrorWithTrace:
 			return result
 		}
 	}
@@ -3664,73 +3051,33 @@ func nativeBoolToBooleanObject(input bool) *object.Boolean {
 
 func evalPrefixExpression(
 	operator string,
+	right object.Object,
 	node *ast.PrefixExpression,
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
 	switch operator {
-	case "!":
-		right := Eval(node.Right, env, ctx)
-		return evalBangOperatorExpression(right, env, ctx)
-	case "not":
-		right := Eval(node.Right, env, ctx)
-		if isError(right) {
-			return right
-		}
-		return evalBangOperatorExpression(right, env, ctx)
+	case "!", "not":
+		return nativeBoolToBooleanObject(!isTruthy(right))
 	case "~":
-		right := Eval(node.Right, env, ctx)
-		if isError(right) {
-			return right
-		}
-		unwrappedRight := unwrapPrimitive(right)
-		intOperand, ok := unwrappedRight.(*object.Integer)
+		intOperand, ok := unwrapPrimitive(right).(*object.Integer)
 		if !ok {
-			return newErrorWithTrace("unsupported operand type for ~: %s", node, ctx, unwrappedRight.Type())
+			return newErrorWithTrace("unsupported operand type for ~: %s", node, ctx, right.Type())
 		}
-
-		return wrapPrimitive(object.NewInteger(^intOperand.Value), env, ctx)
-
-	// Prefix increment and decrement operators
-	case "++":
-		// Only identifiers can be incremented
-		ident, ok := node.Right.(*ast.Identifier)
-		if !ok {
-			return newErrorWithTrace("prefix '++' operator requires an identifier", node, ctx)
-		}
-		obj := Eval(node.Right, env, ctx)
-		if isError(obj) {
-			return obj
-		}
-		intObj, ok := obj.(*object.Integer)
-		if !ok {
-			return newErrorWithTrace("prefix '++' operator requires an integer", node, ctx)
-		}
-		newVal := intObj.Value + 1
-		env.Set(ident.Value, object.NewInteger(newVal))
-		return object.NewInteger(newVal)
-	case "--":
-		ident, ok := node.Right.(*ast.Identifier)
-		if !ok {
-			return newErrorWithTrace("prefix '--' operator requires an identifier", node, ctx)
-		}
-		obj := Eval(node.Right, env, ctx)
-		if isError(obj) {
-			return obj
-		}
-		intObj, ok := obj.(*object.Integer)
-		if !ok {
-			return newErrorWithTrace("prefix '--' operator requires an integer", node, ctx)
-		}
-		newValDec := intObj.Value - 1
-		env.Set(ident.Value, object.NewInteger(newValDec))
-		return object.NewInteger(newValDec)
+		return object.NewInteger(^intOperand.Value)
 	case "-":
-		right := Eval(node.Right, env, ctx)
-		return evalMinusPrefixOperatorExpression(right, env, ctx)
+		switch v := unwrapPrimitive(right).(type) {
+		case *object.Integer:
+			if v.Value == math.MinInt64 {
+				return newClassedError("OverflowError", "integer overflow: -(%d)", node, ctx, v.Value)
+			}
+			return object.NewInteger(-v.Value)
+		case *object.Float:
+			return &object.Float{Value: -v.Value}
+		}
+		return newClassedError("TypeError", "unknown operator: -%s", node, ctx, right.Type())
 	default:
-		return newErrorWithTrace("unknown operator: %s%s", node, ctx,
-			operator, Eval(node.Right, env, ctx).Type())
+		return newClassedError("TypeError", "unknown operator: %s%s", node, ctx, operator, right.Type())
 	}
 }
 
@@ -3748,6 +3095,21 @@ func evalInfixExpression(
 			return evalIntegerInfixExpression(operator, leftInt, rightInt, node, ctx, env)
 		}
 	}
+	// Equality and membership have one definition for every type, so they
+	// are answered before any type-specific path can answer differently.
+	switch operator {
+	case "==":
+		return nativeBoolToBooleanObject(valuesEqual(left, right))
+	case "!=":
+		return nativeBoolToBooleanObject(!valuesEqual(left, right))
+	case "in", "not in":
+		result := evalInOperator(unwrapPrimitive(left), unwrapPrimitive(right), node, ctx)
+		if b, ok := result.(*object.Boolean); ok && operator == "not in" {
+			return nativeBoolToBooleanObject(!b.Value)
+		}
+		return result
+	}
+
 	if leftBool, ok := left.(*object.Boolean); ok {
 		if rightBool, ok := right.(*object.Boolean); ok {
 			return evalBooleanInfixExpression(operator, leftBool, rightBool, node, ctx)
@@ -3759,35 +3121,8 @@ func evalInfixExpression(
 		}
 	}
 
-	if debugPrimitiveWrapping && operator == "//" {
-		fmt.Fprintf(os.Stderr, "EVAL_INFIX: %s between %T and %T in %s\n", operator, left, right, getContextName(ctx))
-	}
-	// Unwrap primitive values from instances if needed
 	unwrappedLeft := unwrapPrimitive(left)
 	unwrappedRight := unwrapPrimitive(right)
-
-	// Debug all arithmetic operations in method contexts
-	if debugPrimitiveWrapping && ctx != nil && strings.Contains(getContextName(ctx), ".") {
-		fmt.Fprintf(os.Stderr, "ARITH: %T %s %T -> unwrapped: %T %s %T in %s\n",
-			left, operator, right, unwrappedLeft, operator, unwrappedRight, getContextName(ctx))
-		if leftInt, ok := unwrappedLeft.(*object.Integer); ok {
-			if rightInt, ok := unwrappedRight.(*object.Integer); ok {
-				fmt.Fprintf(os.Stderr, "ARITH: %d %s %d in %s\n", leftInt.Value, operator, rightInt.Value, getContextName(ctx))
-			}
-		}
-	}
-
-	// Handle "in" and "not in" operators before type-specific switches
-	if operator == "in" || operator == "not in" {
-		result := evalInOperator(unwrappedLeft, unwrappedRight, node, ctx)
-		if operator == "not in" {
-			// Invert the result for "not in"
-			if boolResult, ok := result.(*object.Boolean); ok {
-				return nativeBoolToBooleanObject(!boolResult.Value)
-			}
-		}
-		return result
-	}
 
 	switch {
 	case unwrappedLeft.Type() == object.INTEGER_OBJ && unwrappedRight.Type() == object.INTEGER_OBJ:
@@ -3808,7 +3143,7 @@ func evalInfixExpression(
 			primitive := &object.String{Value: result}
 			return wrapPrimitive(primitive, env, ctx)
 		}
-		return newErrorWithTrace("unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
+		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft.Type() == object.INTEGER_OBJ && unwrappedRight.Type() == object.STRING_OBJ:
 		// Integer * string: 3 * "hello"
 		if operator == "*" {
@@ -3821,7 +3156,7 @@ func evalInfixExpression(
 			primitive := &object.String{Value: result}
 			return wrapPrimitive(primitive, env, ctx)
 		}
-		return newErrorWithTrace("unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
+		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft == object.NONE && unwrappedRight == object.NONE:
 		return nativeBoolToBooleanObject(operator == "==")
 	case unwrappedLeft.Type() == object.ARRAY_OBJ && unwrappedRight.Type() == object.ARRAY_OBJ:
@@ -3833,7 +3168,7 @@ func evalInfixExpression(
 			copy(combined[len(leftArr.Elements):], rightArr.Elements)
 			return &object.Array{Elements: combined}
 		}
-		return newErrorWithTrace("unknown operator for arrays: %s", node, ctx, operator)
+		return newClassedError("TypeError", "unknown operator for arrays: %s", node, ctx, operator)
 	case unwrappedLeft.Type() == object.ARRAY_OBJ && unwrappedRight.Type() == object.INTEGER_OBJ:
 		// Array multiplication: [1, 2] * 3
 		if operator == "*" {
@@ -3852,7 +3187,7 @@ func evalInfixExpression(
 
 			return &object.Array{Elements: result}
 		}
-		return newErrorWithTrace("unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
+		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft.Type() == object.INTEGER_OBJ && unwrappedRight.Type() == object.ARRAY_OBJ:
 		// Integer * array: 3 * [1, 2]
 		if operator == "*" {
@@ -3871,7 +3206,7 @@ func evalInfixExpression(
 
 			return &object.Array{Elements: result}
 		}
-		return newErrorWithTrace("unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
+		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft == object.NONE || unwrappedRight == object.NONE:
 		if operator == "==" {
 			return nativeBoolToBooleanObject(false)
@@ -3941,10 +3276,10 @@ func evalInfixExpression(
 		// If not handled above, fall through to type mismatch error
 		hint := getConversionHint(right.Type(), left.Type())
 		if hint != "" {
-			return newErrorWithTrace("type mismatch: %s %s %s. %s", node, ctx,
+			return newClassedError("TypeError", "type mismatch: %s %s %s. %s", node, ctx,
 				left.Type(), operator, right.Type(), hint)
 		}
-		return newErrorWithTrace("type mismatch: %s %s %s", node, ctx,
+		return newClassedError("TypeError", "type mismatch: %s %s %s", node, ctx,
 			left.Type(), operator, right.Type())
 	// String-Boolean comparison: empty string is falsy, non-empty is truthy
 	case unwrappedLeft.Type() == object.STRING_OBJ && unwrappedRight.Type() == object.BOOLEAN_OBJ:
@@ -3958,7 +3293,7 @@ func evalInfixExpression(
 			}
 			return nativeBoolToBooleanObject(strAsBool != boolVal)
 		}
-		return newErrorWithTrace("unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
+		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft.Type() == object.BOOLEAN_OBJ && unwrappedRight.Type() == object.STRING_OBJ:
 		if operator == "==" || operator == "!=" {
 			boolVal := unwrappedLeft.(*object.Boolean).Value
@@ -3970,16 +3305,8 @@ func evalInfixExpression(
 			}
 			return nativeBoolToBooleanObject(boolVal != strAsBool)
 		}
-		return newErrorWithTrace("unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
-	case unwrappedLeft.Type() != unwrappedRight.Type():
-		hint := getConversionHint(unwrappedRight.Type(), unwrappedLeft.Type())
-		if hint != "" {
-			return newErrorWithTrace("type mismatch: %s %s %s. %s", node, ctx,
-				unwrappedLeft.Type(), operator, unwrappedRight.Type(), hint)
-		}
-		return newErrorWithTrace("type mismatch: %s %s %s", node, ctx,
-			unwrappedLeft.Type(), operator, unwrappedRight.Type())
-	case unwrappedLeft.Type() == object.FLOAT_OBJ || unwrappedRight.Type() == object.FLOAT_OBJ:
+		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
+	case isNumeric(unwrappedLeft) && isNumeric(unwrappedRight):
 		leftVal := toFloat(unwrappedLeft)
 		rightVal := toFloat(unwrappedRight)
 		switch operator {
@@ -3991,9 +3318,19 @@ func evalInfixExpression(
 			return &object.Float{Value: leftVal * rightVal}
 		case "/":
 			if rightVal == 0 {
-				return newErrorWithTrace("division by zero", node, ctx)
+				return newClassedError("ZeroDivisionError", "division by zero", node, ctx)
 			}
 			return &object.Float{Value: leftVal / rightVal}
+		case "//":
+			if rightVal == 0 {
+				return newClassedError("ZeroDivisionError", "division by zero", node, ctx)
+			}
+			return &object.Float{Value: math.Floor(leftVal / rightVal)}
+		case "%":
+			if rightVal == 0 {
+				return newClassedError("ZeroDivisionError", "modulo by zero", node, ctx)
+			}
+			return &object.Float{Value: leftVal - rightVal*math.Floor(leftVal/rightVal)}
 		case "**":
 			return &object.Float{Value: math.Pow(leftVal, rightVal)}
 		case "<":
@@ -4009,9 +3346,17 @@ func evalInfixExpression(
 		case "!=":
 			return nativeBoolToBooleanObject(leftVal != rightVal)
 		default:
-			return newErrorWithTrace("unknown operator: %s %s %s", node, ctx,
+			return newClassedError("TypeError", "unknown operator: %s %s %s", node, ctx,
 				left.Type(), operator, right.Type())
 		}
+	case unwrappedLeft.Type() != unwrappedRight.Type():
+		hint := getConversionHint(unwrappedRight.Type(), unwrappedLeft.Type())
+		if hint != "" {
+			return newClassedError("TypeError", "type mismatch: %s %s %s. %s", node, ctx,
+				unwrappedLeft.Type(), operator, unwrappedRight.Type(), hint)
+		}
+		return newClassedError("TypeError", "type mismatch: %s %s %s", node, ctx,
+			unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	}
 
 	hint := getConversionHint(right.Type(), left.Type())
@@ -4071,7 +3416,7 @@ func evalStringInfixExpression(
 	case ">=":
 		return nativeBoolToBooleanObject(leftVal >= rightVal)
 	default:
-		return newErrorWithTrace("unknown operator: %s %s %s",
+		return newClassedError("TypeError", "unknown operator: %s %s %s",
 			node, ctx, left.Type(), operator, right.Type())
 	}
 }
@@ -4090,7 +3435,7 @@ func evalBooleanInfixExpression(
 	case "!=":
 		return nativeBoolToBooleanObject(leftVal != rightVal)
 	default:
-		return newErrorWithTrace("unknown operator: %s %s %s",
+		return newClassedError("TypeError", "unknown operator: %s %s %s",
 			node, ctx, left.Type(), operator, right.Type())
 	}
 }
@@ -4101,54 +3446,8 @@ func evalPrefixIncrementDecrement(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	switch operand := node.Right.(type) {
-	case *ast.Identifier:
-		obj, ok := env.Get(operand.Value)
-		if !ok {
-			return newErrorWithTrace("undefined variable '%s'", node, ctx, operand.Value)
-		}
-
-		// Handle both direct Integer objects and Instance-wrapped integers
-		var intObj *object.Integer
-		if directInt, ok := obj.(*object.Integer); ok {
-			intObj = directInt
-		} else if instance, ok := obj.(*object.Instance); ok {
-			// Check if this is an Integer wrapper instance
-			if instance.Grimoire.Name == "Integer" {
-				if value, exists := instance.Env.Get("value"); exists {
-					if wrappedInt, ok := value.(*object.Integer); ok {
-						intObj = wrappedInt
-					}
-				}
-			}
-		}
-
-		if intObj == nil {
-			return newErrorWithTrace("prefix '%s' operator requires an integer variable '%s'",
-				node, ctx, operator, operand.Value)
-		}
-
-		var newValue int64
-		if operator == "++" {
-			newValue = intObj.Value + 1
-		} else {
-			newValue = intObj.Value - 1
-		}
-		newIntObj := object.NewInteger(newValue)
-
-		// If it was an instance, update the instance's value
-		if instance, ok := obj.(*object.Instance); ok {
-			instance.Env.Set("value", newIntObj)
-			env.SetWithGlobalCheck(operand.Value, instance)
-		} else {
-			env.SetWithGlobalCheck(operand.Value, newIntObj)
-		}
-		return newIntObj
-
-	default:
-		return newErrorWithTrace("prefix '%s' operator requires an integer or identifier",
-			node, ctx, operator)
-	}
+	_, updated := stepVariable(operator, "prefix", node.Right, node, env, ctx)
+	return updated
 }
 
 func evalPostfixIncrementDecrement(
@@ -4157,57 +3456,50 @@ func evalPostfixIncrementDecrement(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	switch operand := node.Left.(type) {
-	case *ast.Identifier:
-		obj, ok := env.Get(operand.Value)
-		if !ok {
-			return newErrorWithTrace("undefined variable '%s'", node, ctx, operand.Value)
-		}
-
-		// Handle both direct Integer objects and Instance-wrapped integers
-		var intObj *object.Integer
-		if directInt, ok := obj.(*object.Integer); ok {
-			intObj = directInt
-		} else if instance, ok := obj.(*object.Instance); ok {
-			// Check if this is an Integer wrapper instance
-			if instance.Grimoire.Name == "Integer" {
-				if value, exists := instance.Env.Get("value"); exists {
-					if wrappedInt, ok := value.(*object.Integer); ok {
-						intObj = wrappedInt
-					}
-				}
-			}
-		}
-
-		if intObj == nil {
-			return newErrorWithTrace("postfix '%s' operator requires an integer variable '%s'",
-				node, ctx, operator, operand.Value)
-		}
-
-		oldValue := intObj.Value
-
-		var newValue int64
-		if operator == "++" {
-			newValue = oldValue + 1
-		} else if operator == "--" {
-			newValue = oldValue - 1
-		}
-
-		newIntObj := object.NewInteger(newValue)
-
-		// If it was an instance, update the instance's value
-		if instance, ok := obj.(*object.Instance); ok {
-			instance.Env.Set("value", newIntObj)
-			env.SetWithGlobalCheck(operand.Value, instance)
-		} else {
-			env.SetWithGlobalCheck(operand.Value, newIntObj)
-		}
-
-		return object.NewInteger(oldValue)
-	default:
-		return newErrorWithTrace("postfix '%s' operator requires an integer or identifier",
-			node, ctx, operator)
+	old, updated := stepVariable(operator, "postfix", node.Left, node, env, ctx)
+	if isError(updated) {
+		return updated
 	}
+	return old
+}
+
+// stepVariable implements ++ and --: it returns the old and new values, or an
+// error as the second result.
+func stepVariable(
+	operator, form string,
+	target ast.Expression,
+	node ast.Node,
+	env *object.Environment,
+	ctx *CallContext,
+) (object.Object, object.Object) {
+	ident, ok := target.(*ast.Identifier)
+	if !ok {
+		return nil, newErrorWithTrace("%s '%s' operator requires a variable", node, ctx, form, operator)
+	}
+	if err := checkRebindable(env, ident.Value, node, ctx); err != nil {
+		return nil, err
+	}
+	cur, _ := env.Get(ident.Value)
+	old, ok := unwrapPrimitive(cur).(*object.Integer)
+	if !ok {
+		return nil, newErrorWithTrace("%s '%s' operator requires an integer variable '%s'",
+			node, ctx, form, operator, ident.Value)
+	}
+	delta := int64(1)
+	if operator == "--" {
+		delta = -1
+	}
+	next, fits := addInt64(old.Value, delta)
+	if !fits {
+		return nil, newClassedError("OverflowError", "integer overflow: %s%s", node, ctx, ident.Value, operator)
+	}
+	updated := object.NewInteger(next)
+	if inst, ok := cur.(*object.Instance); ok {
+		inst.Env.Set("value", updated)
+	} else {
+		env.SetWithGlobalCheck(ident.Value, updated)
+	}
+	return old, updated
 }
 
 func evalBangOperatorExpression(
@@ -4227,29 +3519,6 @@ func evalBangOperatorExpression(
 	}
 }
 
-func evalMinusPrefixOperatorExpression(
-	right object.Object,
-	env *object.Environment,
-	ctx *CallContext,
-) object.Object {
-	// Unwrap primitive values from instances if needed
-	unwrapped := unwrapPrimitive(right)
-
-	if unwrapped.Type() != object.INTEGER_OBJ && unwrapped.Type() != object.FLOAT_OBJ {
-		// Unknown operand type for prefix minus
-		return newError("unknown operator: -%s", right.Type())
-	}
-	switch unwrapped := unwrapped.(type) {
-	case *object.Integer:
-		return object.NewInteger(-unwrapped.Value)
-	case *object.Float:
-		return &object.Float{Value: -unwrapped.Value}
-	default:
-		// Fallback for unexpected types
-		return newError("unknown type for minus operator: %s", unwrapped.Type())
-	}
-}
-
 func evalIntegerInfixExpression(
 	operator string,
 	left, right object.Object,
@@ -4257,59 +3526,206 @@ func evalIntegerInfixExpression(
 	ctx *CallContext,
 	env *object.Environment,
 ) object.Object {
-	leftVal := left.(*object.Integer).Value
-	rightVal := right.(*object.Integer).Value
+	a := left.(*object.Integer).Value
+	b := right.(*object.Integer).Value
+	overflow := func() object.Object {
+		return newClassedError("OverflowError", "integer overflow: %d %s %d does not fit in 64 bits", node, ctx, a, operator, b)
+	}
+	checked := func(v int64, ok bool) object.Object {
+		if !ok {
+			return overflow()
+		}
+		return object.NewInteger(v)
+	}
 
 	switch operator {
 	case "+":
-		return object.NewInteger(leftVal + rightVal)
+		return checked(addInt64(a, b))
 	case "-":
-		return object.NewInteger(leftVal - rightVal)
+		return checked(subInt64(a, b))
 	case "*":
-		return object.NewInteger(leftVal * rightVal)
+		return checked(mulInt64(a, b))
 	case "/":
-		if rightVal == 0 {
-			return newErrorWithTrace("division by zero", node, ctx)
+		if b == 0 {
+			return newClassedError("ZeroDivisionError", "division by zero", node, ctx)
 		}
-		return object.NewInteger(leftVal / rightVal)
-	case "%":
-		if rightVal == 0 {
-			return newErrorWithTrace("modulo by zero", node, ctx)
-		}
-		return object.NewInteger(leftVal % rightVal)
-	case "<":
-		return nativeBoolToBooleanObject(leftVal < rightVal)
-	case ">":
-		return nativeBoolToBooleanObject(leftVal > rightVal)
-	case "**":
-		return object.NewInteger(int64(math.Pow(float64(leftVal), float64(rightVal))))
-	case "==":
-		return nativeBoolToBooleanObject(leftVal == rightVal)
-	case "!=":
-		return nativeBoolToBooleanObject(leftVal != rightVal)
-	case ">=":
-		return nativeBoolToBooleanObject(leftVal >= rightVal)
-	case "<=":
-		return nativeBoolToBooleanObject(leftVal <= rightVal)
-	case "<<":
-		return object.NewInteger(leftVal << uint(rightVal))
-	case ">>":
-		return object.NewInteger(leftVal >> uint(rightVal))
-	case "&":
-		return object.NewInteger(leftVal & rightVal)
-	case "^":
-		return object.NewInteger(leftVal ^ rightVal)
-	case "|":
-		return object.NewInteger(leftVal | rightVal)
+		return &object.Float{Value: float64(a) / float64(b)}
 	case "//":
-		if rightVal == 0 {
-			return newErrorWithTrace("integer division by zero", node, ctx)
+		if b == 0 {
+			return newClassedError("ZeroDivisionError", "integer division by zero", node, ctx)
 		}
-		return object.NewInteger(leftVal / rightVal)
+		if a == math.MinInt64 && b == -1 {
+			return overflow()
+		}
+		q := a / b
+		if a%b != 0 && (a < 0) != (b < 0) {
+			q-- // floor, not truncation: -7 // 2 == -4
+		}
+		return object.NewInteger(q)
+	case "%":
+		if b == 0 {
+			return newClassedError("ZeroDivisionError", "modulo by zero", node, ctx)
+		}
+		if b == -1 {
+			return object.NewInteger(0)
+		}
+		m := a % b
+		if m != 0 && (m < 0) != (b < 0) {
+			m += b // result takes the divisor's sign: -7 % 3 == 2
+		}
+		return object.NewInteger(m)
+	case "**":
+		if b < 0 {
+			return &object.Float{Value: math.Pow(float64(a), float64(b))}
+		}
+		return checked(powInt64(a, b))
+	case "<":
+		return nativeBoolToBooleanObject(a < b)
+	case ">":
+		return nativeBoolToBooleanObject(a > b)
+	case "<=":
+		return nativeBoolToBooleanObject(a <= b)
+	case ">=":
+		return nativeBoolToBooleanObject(a >= b)
+	case "==":
+		return nativeBoolToBooleanObject(a == b)
+	case "!=":
+		return nativeBoolToBooleanObject(a != b)
+	case "<<":
+		if b < 0 {
+			return newErrorWithTrace("negative shift count", node, ctx)
+		}
+		if a == 0 {
+			return object.NewInteger(0)
+		}
+		if b >= 63 || (a<<b)>>b != a {
+			return overflow()
+		}
+		return object.NewInteger(a << b)
+	case ">>":
+		if b < 0 {
+			return newErrorWithTrace("negative shift count", node, ctx)
+		}
+		if b >= 63 {
+			if a < 0 {
+				return object.NewInteger(-1)
+			}
+			return object.NewInteger(0)
+		}
+		return object.NewInteger(a >> b)
+	case "&":
+		return object.NewInteger(a & b)
+	case "^":
+		return object.NewInteger(a ^ b)
+	case "|":
+		return object.NewInteger(a | b)
+	case "in", "not in":
+		return newErrorWithTrace("'in' operator not supported for INTEGER", node, ctx)
 	default:
-		return newErrorWithTrace("unknown operator: %s %s %s",
-			node, ctx, left.Type(), operator, right.Type())
+		return newClassedError("TypeError", "unknown operator: %s %s %s", node, ctx, left.Type(), operator, right.Type())
 	}
+}
+
+func addInt64(a, b int64) (int64, bool) {
+	c := a + b
+	return c, (c > a) == (b > 0)
+}
+
+func subInt64(a, b int64) (int64, bool) {
+	c := a - b
+	return c, (c < a) == (b > 0)
+}
+
+func mulInt64(a, b int64) (int64, bool) {
+	if a == 0 || b == 0 {
+		return 0, true
+	}
+	if (a == -1 && b == math.MinInt64) || (b == -1 && a == math.MinInt64) {
+		return 0, false
+	}
+	c := a * b
+	return c, c/b == a
+}
+
+// powInt64 is exponentiation by squaring: exact, O(log exp) multiplications.
+func powInt64(base, exp int64) (int64, bool) {
+	result := int64(1)
+	for exp > 0 {
+		var ok bool
+		if exp&1 == 1 {
+			if result, ok = mulInt64(result, base); !ok {
+				return 0, false
+			}
+		}
+		exp >>= 1
+		if exp > 0 {
+			if base, ok = mulInt64(base, base); !ok {
+				return 0, false
+			}
+		}
+	}
+	return result, true
+}
+
+// compoundOperators are the "x op= y" forms, each meaning "x = x op y".
+var compoundOperators = map[string]bool{
+	"+=": true, "-=": true, "*=": true, "/=": true, "//=": true, "%=": true, "**=": true,
+}
+
+// valuesEqual is the language's single definition of equality. It backs
+// ==, !=, in, match, check() and the array search methods.
+func valuesEqual(a, b object.Object) bool {
+	a, b = unwrapPrimitive(a), unwrapPrimitive(b)
+	if isNumeric(a) && isNumeric(b) {
+		if x, ok := a.(*object.Integer); ok {
+			if y, ok := b.(*object.Integer); ok {
+				return x.Value == y.Value
+			}
+		}
+		return toFloat(a) == toFloat(b)
+	}
+	switch x := a.(type) {
+	case *object.String:
+		y, ok := b.(*object.String)
+		return ok && x.Value == y.Value
+	case *object.Boolean:
+		y, ok := b.(*object.Boolean)
+		return ok && x.Value == y.Value
+	case *object.None:
+		_, ok := b.(*object.None)
+		return ok
+	case *object.Array:
+		y, ok := b.(*object.Array)
+		return ok && elementsEqual(x.Elements, y.Elements)
+	case *object.Tuple:
+		y, ok := b.(*object.Tuple)
+		return ok && elementsEqual(x.Elements, y.Elements)
+	case *object.Hash:
+		y, ok := b.(*object.Hash)
+		if !ok || len(x.Pairs) != len(y.Pairs) {
+			return false
+		}
+		for k, p := range x.Pairs {
+			q, ok := y.Pairs[k]
+			if !ok || !valuesEqual(p.Value, q.Value) {
+				return false
+			}
+		}
+		return true
+	}
+	return a == b
+}
+
+func elementsEqual(a, b []object.Object) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !valuesEqual(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func evalCompoundAssignment(
@@ -4317,153 +3733,64 @@ func evalCompoundAssignment(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	rightVal := Eval(node.Right, env, ctx)
-	if isError(rightVal) {
-		return rightVal
+	op := strings.TrimSuffix(node.Operator, "=")
+	apply := func(cur object.Object) object.Object {
+		rightVal := Eval(node.Right, env, ctx)
+		if isError(rightVal) {
+			return rightVal
+		}
+		return evalInfixExpression(op, cur, rightVal, node, ctx, env)
 	}
 
-	switch leftNode := node.Left.(type) {
+	switch target := node.Left.(type) {
 	case *ast.Identifier:
-		currVal, ok := env.Get(leftNode.Value)
-		if !ok {
-			return newErrorWithTrace("undefined variable: %s", node, ctx, leftNode.Value)
+		if err := checkRebindable(env, target.Value, node, ctx); err != nil {
+			return err
 		}
-
-		newVal := applyCompoundOperator(node.Operator, currVal, rightVal, node, ctx, env)
+		cur, _ := env.Get(target.Value)
+		newVal := apply(cur)
 		if isError(newVal) {
 			return newVal
 		}
+		env.SetWithGlobalCheck(target.Value, newVal)
+		return newVal
 
-		// If the current value is an Instance, update its wrapped value
-		if instance, ok := currVal.(*object.Instance); ok {
-			instance.Env.Set("value", newVal)
-			env.SetWithGlobalCheck(leftNode.Value, instance)
-			return newVal
-		} else {
-			env.SetWithGlobalCheck(leftNode.Value, newVal)
-			return newVal
-		}
-
-	default:
-		return newErrorWithTrace("invalid assignment target: %T", node, ctx, leftNode)
-	}
-}
-
-func applyCompoundOperator(
-	operator string,
-	leftVal, rightVal object.Object,
-	node ast.Node,
-	ctx *CallContext,
-	env *object.Environment,
-) object.Object {
-	// Helper function to extract the actual integer/float value from either direct objects or Instance wrappers
-	extractInteger := func(obj object.Object) (*object.Integer, bool) {
-		if intObj, ok := obj.(*object.Integer); ok {
-			return intObj, true
-		}
-		if instance, ok := obj.(*object.Instance); ok {
-			if instance.Grimoire.Name == "Integer" {
-				if value, exists := instance.Env.Get("value"); exists {
-					if intObj, ok := value.(*object.Integer); ok {
-						return intObj, true
-					}
-				}
-			}
-		}
-		return nil, false
-	}
-
-	extractFloat := func(obj object.Object) (*object.Float, bool) {
-		if floatObj, ok := obj.(*object.Float); ok {
-			return floatObj, true
-		}
-		if instance, ok := obj.(*object.Instance); ok {
-			if instance.Grimoire.Name == "Float" {
-				if value, exists := instance.Env.Get("value"); exists {
-					if floatObj, ok := value.(*object.Float); ok {
-						return floatObj, true
-					}
-				}
-			}
-		}
-		return nil, false
-	}
-
-	// Try to extract integers first
-	if lInt, ok := extractInteger(leftVal); ok {
-		rInt, ok := extractInteger(rightVal)
+	case *ast.DotExpression:
+		inst, ok := Eval(target.Left, env, ctx).(*object.Instance)
 		if !ok {
-			return newErrorWithTrace("type mismatch: expected INTEGER, got %s",
-				node, ctx, rightVal.Type())
+			return newErrorWithTrace("cannot assign attribute on non-instance", node, ctx)
 		}
-		switch operator {
-		case "+=":
-			return object.NewInteger(lInt.Value + rInt.Value)
-		case "-=":
-			return object.NewInteger(lInt.Value - rInt.Value)
-		case "*=":
-			return object.NewInteger(lInt.Value * rInt.Value)
-		case "/=":
-			if rInt.Value == 0 {
-				return newErrorWithTrace("division by zero", node, ctx)
-			}
-			return object.NewInteger(lInt.Value / rInt.Value)
-		default:
-			return newErrorWithTrace("unknown operator: %s", node, ctx, operator)
-		}
-	}
-
-	// Try to extract floats
-	if lFloat, ok := extractFloat(leftVal); ok {
-		rFloat, ok := extractFloat(rightVal)
+		cur, ok := inst.Env.GetLocal(target.Right.Value)
 		if !ok {
-			return newErrorWithTrace("type mismatch: expected FLOAT, got %s",
-				node, ctx, rightVal.Type())
+			return newErrorWithTrace("undefined attribute: %s", node, ctx, target.Right.Value)
 		}
-		switch operator {
-		case "+=":
-			return &object.Float{Value: lFloat.Value + rFloat.Value}
-		case "-=":
-			return &object.Float{Value: lFloat.Value - rFloat.Value}
-		case "*=":
-			return &object.Float{Value: lFloat.Value * rFloat.Value}
-		case "/=":
-			if rFloat.Value == 0 {
-				return newErrorWithTrace("division by zero", node, ctx)
-			}
-			return &object.Float{Value: lFloat.Value / rFloat.Value}
-		default:
-			return newErrorWithTrace("unknown operator: %s", node, ctx, operator)
+		newVal := apply(cur)
+		if isError(newVal) {
+			return newVal
 		}
-	}
+		inst.Env.Set(target.Right.Value, newVal)
+		return newVal
 
-	// Handle string concatenation with +=
-	extractString := func(obj object.Object) (*object.String, bool) {
-		if strObj, ok := obj.(*object.String); ok {
-			return strObj, true
+	case *ast.IndexExpression:
+		container := Eval(target.Left, env, ctx)
+		if isError(container) {
+			return container
 		}
-		if instance, ok := obj.(*object.Instance); ok {
-			if instance.Grimoire.Name == "String" {
-				if value, exists := instance.Env.Get("value"); exists {
-					if strObj, ok := value.(*object.String); ok {
-						return strObj, true
-					}
-				}
-			}
+		index := Eval(target.Index, env, ctx)
+		if isError(index) {
+			return index
 		}
-		return nil, false
+		cur := evalIndexExpression(container, index, node, ctx)
+		if isError(cur) {
+			return cur
+		}
+		newVal := apply(cur)
+		if isError(newVal) {
+			return newVal
+		}
+		return evalIndexAssignment(container, index, newVal, node, ctx)
 	}
-
-	if operator == "+=" {
-		if lStr, ok := extractString(leftVal); ok {
-			if rStr, ok := extractString(rightVal); ok {
-				return &object.String{Value: lStr.Value + rStr.Value}
-			}
-		}
-	}
-
-	return newErrorWithTrace("unsupported type for compound assignment: %s",
-		node, ctx, leftVal.Type())
+	return newErrorWithTrace("invalid assignment target: %s", node, ctx, node.Left.String())
 }
 
 func evalIfExpression(
@@ -4525,52 +3852,14 @@ func isError(obj object.Object) bool {
 		isErrorWithTrace(obj)
 }
 
-// isStopIterationError checks if an object represents a StopIteration error
+// isStopIterationError reports whether an iterator's next() signalled the end,
+// by raising StopIteration as a class, an Error value or a plain string.
 func isStopIterationError(obj object.Object) bool {
-	switch err := obj.(type) {
-	case *object.Error:
-		return strings.Contains(err.Message, "StopIteration")
-	case *object.CustomError:
-		// Check the name directly
-		if err.Name == "StopIteration" {
-			return true
-		}
-		// Check the message
-		if strings.Contains(err.Message, "StopIteration") {
-			return true
-		}
-		// Check details for StopIteration pattern
-		if details, ok := err.Details["errorType"]; ok {
-			if strType, ok := details.(*object.String); ok && strType.Value == "String" {
-				if instance, ok := err.Details["instance"]; ok {
-					if strInstance, ok := instance.(*object.String); ok && strInstance.Value == "StopIteration" {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	case *object.ErrorWithTrace:
-		// Check the message
-		if strings.Contains(err.Message, "StopIteration") {
-			return true
-		}
-		// Check CustomDetails for StopIteration pattern
-		if err.CustomDetails != nil {
-			if errorType, ok := err.CustomDetails["errorType"]; ok {
-				if strType, ok := errorType.(*object.String); ok && strType.Value == "String" {
-					if instance, ok := err.CustomDetails["instance"]; ok {
-						if strInstance, ok := instance.(*object.String); ok && strInstance.Value == "StopIteration" {
-							return true
-						}
-					}
-				}
-			}
-		}
-		return false
-	default:
+	if !isError(obj) {
 		return false
 	}
+	name, _ := errorClass(obj)
+	return name == "StopIteration" || strings.Contains(errorMessage(obj), "StopIteration")
 }
 
 func evalWhileStatement(
@@ -4578,99 +3867,24 @@ func evalWhileStatement(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	whileCtx := &CallContext{
-		FunctionName: "while_loop",
-		Node:         node,
-		Parent:       ctx,
-		env:          env,
-	}
-
-	// Pre-allocate a single statement context and reuse it each iteration
-	stmtCtx := &CallContext{
-		FunctionName: "while_statement",
-		Parent:       whileCtx,
-		env:          env,
-	}
-
-	n := len(node.Body.Statements)
-
+	loopCtx := &CallContext{FunctionName: "while_loop", Node: node, Parent: ctx, env: env}
 	for {
-		condition := Eval(node.Condition, env, whileCtx)
+		condition := Eval(node.Condition, env, loopCtx)
 		if isError(condition) {
 			return condition
 		}
 		if !isTruthy(condition) {
 			break
 		}
-
-		var controlSignal object.Object = nil
-
-		for i := 0; i < n-1; i++ {
-			stmtCtx.Node = node.Body.Statements[i]
-			res := Eval(node.Body.Statements[i], env, stmtCtx)
-
-			rt := getObjectType(res)
-			if rt == string(object.STOP.Type()) || rt == string(object.SKIP.Type()) ||
-				rt == object.RETURN_VALUE_OBJ || rt == object.ERROR_OBJ ||
-				rt == object.CUSTOM_ERROR_OBJ || isErrorWithTrace(res) {
-				controlSignal = res
-				break
-			}
+		exit, stopped := runLoopBody(node.Body, env, loopCtx)
+		if exit != nil {
+			return exit
 		}
-
-		if controlSignal == nil && n > 0 {
-			stmtCtx.Node = node.Body.Statements[n-1]
-			_ = Eval(node.Body.Statements[n-1], env, stmtCtx)
-		}
-
-		if controlSignal != nil {
-			rt := getObjectType(controlSignal)
-			if rt == string(object.STOP.Type()) {
-				break
-			}
-			if rt == string(object.SKIP.Type()) {
-				continue
-			}
-			if rt == object.RETURN_VALUE_OBJ || rt == object.ERROR_OBJ ||
-				rt == object.CUSTOM_ERROR_OBJ || isErrorWithTrace(controlSignal) {
-				return controlSignal
-			}
+		if stopped {
+			return NONE // stop skips the else clause
 		}
 	}
-	return NONE
-}
-
-func getObjectType(obj object.Object) string {
-	if obj == nil {
-		return ""
-	}
-	return string(obj.Type())
-}
-
-func isTruthy(obj object.Object) bool {
-	switch obj := obj.(type) {
-	case *object.Boolean:
-		return obj.Value
-	case *object.String:
-		return len(obj.Value) > 0
-	case *object.Array:
-		return len(obj.Elements) > 0
-	case *object.Tuple:
-		return len(obj.Elements) > 0
-	case *object.Hash:
-		return len(obj.Pairs) > 0
-	case *object.None:
-		return false
-	case *object.Instance:
-		// Unwrap primitive instances (e.g., Boolean(false) should be falsy)
-		unwrapped := unwrapPrimitive(obj)
-		if unwrapped != obj {
-			return isTruthy(unwrapped)
-		}
-		return true
-	default:
-		return true
-	}
+	return runLoopElse(node.Alternative, env, ctx)
 }
 
 func evalForStatement(
@@ -4682,151 +3896,161 @@ func evalForStatement(
 	if isError(iterable) {
 		return iterable
 	}
+	loopCtx := &CallContext{FunctionName: "for_loop", Node: fs, Parent: ctx, env: env}
 
-	forCtx := &CallContext{
-		FunctionName: "for_loop",
-		Node:         fs,
-		Parent:       ctx,
-		env:          env,
+	var exit object.Object
+	stopped := false
+	if err := iterate(iterable, fs, env, loopCtx, func(item object.Object) bool {
+		if exit = bindLoopVariable(fs.Variable, item, env, fs, ctx); exit != nil {
+			return false
+		}
+		exit, stopped = runLoopBody(fs.Body, env, loopCtx)
+		return exit == nil && !stopped
+	}); err != nil {
+		return err
 	}
+	if exit != nil {
+		return exit
+	}
+	if stopped {
+		return NONE
+	}
+	return runLoopElse(fs.Alternative, env, ctx)
+}
 
-	switch iter := iterable.(type) {
-	case *object.Array:
-		result := processArrayIteration(iter.Elements, fs, env, forCtx, ctx)
-		if result != NONE {
-			return result
-		}
-	case *object.String:
-		// Convert string to array of character strings for iteration
-		charElements := make([]object.Object, len(iter.Value))
-		for i, char := range iter.Value {
-			charElements[i] = &object.String{Value: string(char)}
-		}
-		result := processArrayIteration(charElements, fs, env, forCtx, ctx)
-		if result != NONE {
-			return result
-		}
-	case *object.Hash:
-		// Iterate over hash keys by default
-		var elements []object.Object
-		for _, pair := range iter.Pairs {
-			elements = append(elements, pair.Key)
-		}
-		result := processArrayIteration(elements, fs, env, forCtx, ctx)
-		if result != NONE {
-			return result
-		}
-	case *object.Instance:
-		// First check if the instance has an iter method
-		if _, ok := iter.Grimoire.Methods["iter"]; ok {
-			// Call iter to get an iterator
-			iteratorObj := evalGrimoireMethodCall(iter, "iter", []object.Object{}, env, forCtx)
-			if isError(iteratorObj) {
-				return iteratorObj
-			}
+// runLoopBody runs one iteration. exit is a return value or error that must
+// leave the loop's function; stopped reports a `stop`. `skip` is neither.
+func runLoopBody(body *ast.BlockStatement, env *object.Environment, ctx *CallContext) (exit object.Object, stopped bool) {
+	if body == nil {
+		return nil, false
+	}
+	res := Eval(body, env, ctx)
+	if res == nil {
+		return nil, false
+	}
+	switch res.Type() {
+	case object.STOP.Type():
+		return nil, true
+	case object.SKIP.Type():
+		return nil, false
+	case object.RETURN_VALUE_OBJ:
+		return res, false
+	}
+	if isError(res) {
+		return res, false
+	}
+	return nil, false
+}
 
-			// Use the iterator to iterate
-			if iterator, ok := iteratorObj.(*object.Instance); ok {
-				// Process elements one at a time instead of collecting all first
-				for {
-					if _, hasNext := iterator.Grimoire.Methods["next"]; hasNext {
-						nextValue := evalGrimoireMethodCall(iterator, "next", []object.Object{}, env, forCtx)
-
-						// Check if it's a StopIteration error
-						if isStopIterationError(nextValue) {
-							break
-						}
-						if isError(nextValue) {
-							return nextValue
-						}
-
-						// Process each element immediately
-						switch varExpr := fs.Variable.(type) {
-						case *ast.Identifier:
-							if varExpr.Value != ".." {
-								env.Set(varExpr.Value, nextValue)
-							}
-						case *ast.TupleLiteral:
-							var items []object.Object
-							if tupObj, ok := nextValue.(*object.Tuple); ok {
-								items = tupObj.Elements
-							} else if arrObj, ok := nextValue.(*object.Array); ok {
-								items = arrObj.Elements
-							} else {
-								return newErrorWithTrace(fmt.Sprintf("cannot unpack non-iterable element: %s", nextValue.Type()), fs, ctx)
-							}
-							if len(varExpr.Elements) > len(items) {
-								return newErrorWithTrace("not enough values to unpack", fs, ctx)
-							}
-							for i, elem := range varExpr.Elements {
-								ident, ok := elem.(*ast.Identifier)
-								if !ok {
-									return newErrorWithTrace("invalid assignment target in for loop", fs, ctx)
-								}
-								if ident.Value != ".." {
-									env.Set(ident.Value, items[i])
-								}
-							}
-						default:
-							env.Set(fs.Variable.String(), nextValue)
-						}
-
-						if fs.Body != nil {
-							loopResult := Eval(fs.Body, env, forCtx)
-							if loopResult != nil {
-								rt := getObjectType(loopResult)
-								if rt == string(object.STOP.Type()) {
-									break // Exit only this loop, don't propagate STOP
-								}
-								if rt == string(object.SKIP.Type()) {
-									continue
-								}
-								if rt == object.RETURN_VALUE_OBJ || rt == object.ERROR_OBJ ||
-									rt == object.CUSTOM_ERROR_OBJ || isErrorWithTrace(loopResult) {
-									return loopResult
-								}
-							}
-						}
-					} else {
-						return newErrorWithTrace("Iterator must have next method", fs, ctx)
-					}
-				}
-				// Iterator exhausted, return NONE
-				return NONE
-			} else {
-				return newErrorWithTrace("iter must return an iterator instance", fs, ctx)
-			}
-		} else if iter.Grimoire.Name == "Array" {
-			// Handle Array instances
-			if elementsObj, ok := iter.Env.Get("elements"); ok {
-				if arr, ok := elementsObj.(*object.Array); ok {
-					result := processArrayIteration(arr.Elements, fs, env, forCtx, ctx)
-					if result != NONE {
-						return result
-					}
-				}
-			}
-		} else if iter.Grimoire.Name == "String" {
-			// Handle String instances by getting the value and converting to characters
-			if valueObj, ok := iter.Env.Get("value"); ok {
-				if str, ok := valueObj.(*object.String); ok {
-					charElements := make([]object.Object, len(str.Value))
-					for i, char := range str.Value {
-						charElements[i] = &object.String{Value: string(char)}
-					}
-					result := processArrayIteration(charElements, fs, env, forCtx, ctx)
-					if result != NONE {
-						return result
-					}
-				}
-			}
-		} else {
-			return newErrorWithTrace("for loop: %s instance is not iterable", fs, ctx, iter.Grimoire.Name)
-		}
-	default:
-		return newErrorWithTrace("for loop requires an iterable, got %s", fs, ctx, iterable.Type())
+// runLoopElse runs a loop's else clause, which executes only when the loop
+// finished without `stop`.
+func runLoopElse(alt *ast.BlockStatement, env *object.Environment, ctx *CallContext) object.Object {
+	if alt == nil {
+		return NONE
+	}
+	res := Eval(alt, env, ctx)
+	if res != nil && (res.Type() == object.RETURN_VALUE_OBJ || isError(res) ||
+		res.Type() == object.STOP.Type() || res.Type() == object.SKIP.Type()) {
+		return res // control flow belongs to whatever encloses the loop
 	}
 	return NONE
+}
+
+// iterate feeds each item of v to yield, in order, until yield returns false.
+// It is the one definition of "iterable": arrays, tuples, strings (by
+// character), hashes (by key, insertion order), Array/String instances, and
+// any instance implementing iter()/next() with StopIteration.
+func iterate(v object.Object, node ast.Node, env *object.Environment, ctx *CallContext, yield func(object.Object) bool) object.Object {
+	if inst, ok := v.(*object.Instance); ok {
+		if _, has := inst.Grimoire.Methods["iter"]; has {
+			it := evalGrimoireMethodCall(inst, "iter", nil, env, ctx)
+			if isError(it) {
+				return it
+			}
+			iterator, ok := it.(*object.Instance)
+			if !ok {
+				return newErrorWithTrace("iter() must return an iterator instance, got %s", node, ctx, getObjectTypeString(it))
+			}
+			if _, has := iterator.Grimoire.Methods["next"]; !has {
+				return newErrorWithTrace("iterator %s has no next() method", node, ctx, iterator.Grimoire.Name)
+			}
+			for {
+				item := evalGrimoireMethodCall(iterator, "next", nil, env, ctx)
+				if isStopIterationError(item) {
+					return nil
+				}
+				if isError(item) {
+					return item
+				}
+				if !yield(item) {
+					return nil
+				}
+			}
+		}
+		if v = unwrapPrimitive(inst); v == inst {
+			return newClassedError("TypeError", "%s instance is not iterable", node, ctx, inst.Grimoire.Name)
+		}
+	}
+
+	var items []object.Object
+	switch c := v.(type) {
+	case *object.Array:
+		items = c.Elements
+	case *object.Tuple:
+		items = c.Elements
+	case *object.String:
+		for _, r := range c.Value {
+			if !yield(&object.String{Value: string(r)}) {
+				return nil
+			}
+		}
+		return nil
+	case *object.Hash:
+		for _, pair := range c.OrderedPairs() {
+			items = append(items, pair.Key)
+		}
+	default:
+		return newClassedError("TypeError", "'%s' object is not iterable", node, ctx, getObjectTypeString(v))
+	}
+	for _, item := range items {
+		if !yield(item) {
+			return nil
+		}
+	}
+	return nil
+}
+
+// bindLoopVariable assigns one loop item to the loop target, unpacking
+// tuple targets. ".." discards a value.
+func bindLoopVariable(target ast.Expression, item object.Object, env *object.Environment, node ast.Node, ctx *CallContext) object.Object {
+	switch t := target.(type) {
+	case *ast.Identifier:
+		if t.Value != ".." {
+			env.SetWithGlobalCheck(t.Value, item)
+		}
+		return nil
+	case *ast.TupleLiteral:
+		var values []object.Object
+		switch it := unwrapPrimitive(item).(type) {
+		case *object.Tuple:
+			values = it.Elements
+		case *object.Array:
+			values = it.Elements
+		default:
+			return newErrorWithTrace("cannot unpack non-iterable %s", node, ctx, getObjectTypeString(item))
+		}
+		if len(t.Elements) != len(values) {
+			return newErrorWithTrace("cannot unpack %d values into %d names", node, ctx, len(values), len(t.Elements))
+		}
+		for i, el := range t.Elements {
+			if err := bindLoopVariable(el, values[i], env, node, ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return newErrorWithTrace("invalid loop target: %s", node, ctx, target.String())
+	}
 }
 
 // evalInOperator handles "in" operator for membership testing across different container types
@@ -4845,13 +4069,20 @@ func evalInOperator(
 		return newErrorWithTrace("'in' operator with string requires string on left side, got %s", node, ctx, left.Type())
 
 	case *object.Array:
-		// Check if element exists in array
 		for _, elem := range container.Elements {
-			if isObjectEqual(left, elem) {
-				return nativeBoolToBooleanObject(true)
+			if valuesEqual(left, elem) {
+				return TRUE
 			}
 		}
-		return nativeBoolToBooleanObject(false)
+		return FALSE
+
+	case *object.Tuple:
+		for _, elem := range container.Elements {
+			if valuesEqual(left, elem) {
+				return TRUE
+			}
+		}
+		return FALSE
 
 	case *object.Hash:
 		// Check if key exists in hash
@@ -4878,7 +4109,7 @@ func evalInOperator(
 			if elementsObj, ok := container.Env.Get("elements"); ok {
 				if arr, ok := elementsObj.(*object.Array); ok {
 					for _, elem := range arr.Elements {
-						if isObjectEqual(left, elem) {
+						if valuesEqual(left, elem) {
 							return nativeBoolToBooleanObject(true)
 						}
 					}
@@ -4893,95 +4124,7 @@ func evalInOperator(
 	}
 }
 
-// Helper function to check if two objects are equal
-func isObjectEqual(left, right object.Object) bool {
-	// Unwrap primitives to handle instances
-	unwrappedLeft := unwrapPrimitive(left)
-	unwrappedRight := unwrapPrimitive(right)
-
-	if unwrappedLeft.Type() != unwrappedRight.Type() {
-		return false
-	}
-
-	switch leftObj := unwrappedLeft.(type) {
-	case *object.Integer:
-		rightObj := unwrappedRight.(*object.Integer)
-		return leftObj.Value == rightObj.Value
-	case *object.Float:
-		rightObj := unwrappedRight.(*object.Float)
-		return leftObj.Value == rightObj.Value
-	case *object.String:
-		rightObj := unwrappedRight.(*object.String)
-		return leftObj.Value == rightObj.Value
-	case *object.Boolean:
-		rightObj := unwrappedRight.(*object.Boolean)
-		return leftObj.Value == rightObj.Value
-	default:
-		// For other types, use pointer comparison as fallback
-		return unwrappedLeft == unwrappedRight
-	}
-}
-
 // Helper function to process array iteration with variable unpacking and loop body execution
-func processArrayIteration(
-	elements []object.Object,
-	fs *ast.ForStatement,
-	env *object.Environment,
-	forCtx *CallContext,
-	ctx *CallContext,
-) object.Object {
-	for _, elem := range elements {
-		switch varExpr := fs.Variable.(type) {
-		case *ast.Identifier:
-			if varExpr.Value != ".." {
-				env.Set(varExpr.Value, elem)
-			}
-		case *ast.TupleLiteral:
-			var items []object.Object
-			if tupObj, ok := elem.(*object.Tuple); ok {
-				items = tupObj.Elements
-			} else if arrObj, ok := elem.(*object.Array); ok {
-				items = arrObj.Elements
-			} else {
-				return newErrorWithTrace("cannot unpack non-iterable element: %s",
-					fs, ctx, elem.Type())
-			}
-			if len(varExpr.Elements) != len(items) {
-				return newErrorWithTrace("unpacking mismatch: expected %d values, got %d",
-					fs, ctx, len(varExpr.Elements), len(items))
-			}
-			for i, target := range varExpr.Elements {
-				ident, ok := target.(*ast.Identifier)
-				if !ok {
-					return newErrorWithTrace("invalid assignment target in for loop", fs, ctx)
-				}
-				if ident.Value != ".." {
-					env.Set(ident.Value, items[i])
-				}
-			}
-		default:
-			env.Set(fs.Variable.String(), elem)
-		}
-
-		if fs.Body != nil {
-			loopResult := Eval(fs.Body, env, forCtx)
-			if loopResult != nil {
-				rt := getObjectType(loopResult)
-				if rt == string(object.STOP.Type()) {
-					break // Exit only this loop, don't propagate STOP
-				}
-				if rt == string(object.SKIP.Type()) {
-					continue // Skip to the next element in the outer loop
-				}
-				if rt == object.RETURN_VALUE_OBJ || rt == object.ERROR_OBJ ||
-					rt == object.CUSTOM_ERROR_OBJ || isErrorWithTrace(loopResult) {
-					return loopResult
-				}
-			}
-		}
-	}
-	return NONE
-}
 
 // resolveImportPath searches for an import file with smart resolution
 // sourceFile is the file containing the import statement (used for relative import resolution)
@@ -5729,7 +4872,7 @@ func unpackMap(
 	keys := &object.Array{Elements: []object.Object{}}
 	values := &object.Array{Elements: []object.Object{}}
 
-	for _, pair := range hash.Pairs {
+	for _, pair := range hash.OrderedPairs() {
 		keys.Elements = append(keys.Elements, pair.Key)
 		values.Elements = append(values.Elements, pair.Value)
 	}
@@ -5819,6 +4962,8 @@ func getObjectTypeString(obj object.Object) string {
 		return "Function"
 	case *object.None:
 		return "None"
+	case *object.Lock:
+		return "Lock"
 	default:
 		return "Unknown"
 	}
@@ -5872,23 +5017,6 @@ func normalizeTypeName(typeName string) string {
 	}
 }
 
-func checkParameterTypes(fn *object.Function, args []object.Object, ctx *CallContext) object.Object {
-	for i, pExpr := range fn.Parameters {
-		if param, ok := pExpr.(*ast.Parameter); ok && param.TypeHint != nil {
-			if i < len(args) {
-				expectedType := getTypeString(param.TypeHint)
-				actualType := getObjectTypeString(args[i])
-				if !isTypeCompatible(expectedType, actualType) {
-					return newErrorWithTrace(
-						"Type error: parameter '%s' expects %s but got %s",
-						ctx.Node, ctx, param.Name.Value, expectedType, actualType)
-				}
-			}
-		}
-	}
-	return nil
-}
-
 // Global goroutine manager
 var globalGoroutineManager = object.NewGoroutineManager()
 
@@ -5922,9 +5050,7 @@ func evalDivergeStatement(
 				}
 			}
 
-			// Always ensure Done channel receives a value
-			goroutine.IsRunning = false
-			goroutine.Done <- true
+			goroutine.MarkDone()
 		}()
 
 		// Create a new environment for the goroutine
@@ -5957,71 +5083,332 @@ func evalConvergeStatement(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
+	// Wait for every requested goroutine, then report the first failure:
+	// an error inside a diverge block must not vanish.
+	var firstErr object.Object
+	wait := func(g *object.Goroutine) {
+		<-g.Done // closed on completion, so waiting twice never blocks
+		if firstErr == nil && g.Error != nil {
+			firstErr = g.Error
+		}
+	}
+
 	if len(node.Names) == 0 {
-		// Wait for all goroutines
-
-		// Wait for named goroutines
-		namedGoroutines := globalGoroutineManager.GetAllNamedGoroutines()
-		for _, goroutine := range namedGoroutines {
-			// Wait for goroutine completion with race condition protection
-			select {
-			case <-goroutine.Done:
-				// Goroutine completed
-			default:
-				// If Done channel doesn't have a value yet, wait for it
-				if goroutine.IsRunning {
-					<-goroutine.Done
-				}
-			}
+		named := globalGoroutineManager.GetAllNamedGoroutines()
+		for _, name := range slices.Sorted(maps.Keys(named)) { // deterministic first error
+			wait(named[name])
 		}
-
-		// Wait for anonymous goroutines
-		anonymousGoroutines := globalGoroutineManager.GetAllAnonymousGoroutines()
-		for _, goroutine := range anonymousGoroutines {
-			// Wait for goroutine completion with race condition protection
-			select {
-			case <-goroutine.Done:
-				// Goroutine completed
-			default:
-				// If Done channel doesn't have a value yet, wait for it
-				if goroutine.IsRunning {
-					<-goroutine.Done
-				}
-			}
+		for _, g := range globalGoroutineManager.GetAllAnonymousGoroutines() {
+			wait(g)
 		}
-
-		// Clear all goroutines
 		globalGoroutineManager.ClearAll()
-
 	} else {
-		// Wait for specific named goroutines
 		for _, nameExpr := range node.Names {
 			nameIdent, ok := nameExpr.(*ast.Identifier)
 			if !ok {
 				return newErrorWithTrace("converge expects goroutine names", node, ctx)
 			}
-
-			goroutine, exists := globalGoroutineManager.GetNamedGoroutine(nameIdent.Value)
+			g, exists := globalGoroutineManager.GetNamedGoroutine(nameIdent.Value)
 			if !exists {
 				return newErrorWithTrace("goroutine '%s' not found", node, ctx, nameIdent.Value)
 			}
-
-			// Wait for goroutine completion regardless of IsRunning state
-			// to handle race conditions where IsRunning might have changed
-			select {
-			case <-goroutine.Done:
-				// Goroutine completed
-			default:
-				// If Done channel doesn't have a value yet, wait for it
-				if goroutine.IsRunning {
-					<-goroutine.Done
-				}
-			}
-
-			// Remove from manager with proper cleanup
+			wait(g)
 			globalGoroutineManager.RemoveAndCleanupNamed(nameIdent.Value)
 		}
 	}
-
+	if firstErr != nil {
+		return firstErr
+	}
 	return object.NONE
+}
+
+func isNumeric(obj object.Object) bool {
+	t := obj.Type()
+	return t == object.INTEGER_OBJ || t == object.FLOAT_OBJ
+}
+
+// checkRebindable rejects x += 1 (and x++) when x is visible only from an
+// enclosing scope: rebinding it here would quietly create a local copy and
+// leave the outer variable untouched.
+func checkRebindable(env *object.Environment, name string, node ast.Node, ctx *CallContext) object.Object {
+	if _, ok := env.GetLocal(name); ok || env.IsGlobal(name) || env.IsNonlocal(name) {
+		return nil
+	}
+	if _, ok := env.Get(name); ok {
+		return newErrorWithTrace(
+			"cannot modify '%s' from an enclosing scope; declare it with 'nonlocal %s' or 'global %s'",
+			node, ctx, name, name, name)
+	}
+	return newClassedError("NameError", "undefined variable: %s", node, ctx, name)
+}
+
+// isTruthy is the language's single definition of truthiness: False, None,
+// zero, and empty strings and containers are false; everything else is true.
+func isTruthy(obj object.Object) bool {
+	switch obj := obj.(type) {
+	case *object.Boolean:
+		return obj.Value
+	case *object.Integer:
+		return obj.Value != 0
+	case *object.Float:
+		return obj.Value != 0
+	case *object.String:
+		return len(obj.Value) > 0
+	case *object.Array:
+		return len(obj.Elements) > 0
+	case *object.Tuple:
+		return len(obj.Elements) > 0
+	case *object.Hash:
+		return len(obj.Pairs) > 0
+	case *object.None:
+		return false
+	case *object.Instance:
+		if unwrapped := unwrapPrimitive(obj); unwrapped != obj {
+			return isTruthy(unwrapped)
+		}
+		return true
+	default:
+		return true
+	}
+}
+
+// hashMethod returns dict methods bound to h: keys, values, items, get, pop,
+// update, copy. Order is insertion order throughout.
+func hashMethod(h *object.Hash, name string) object.Object {
+	arity := func(args []object.Object, lo, hi int) object.Object {
+		if len(args) < lo || len(args) > hi {
+			if lo == hi {
+				return newError("dict.%s() takes %d argument%s, got %d", name, lo, plural(lo), len(args))
+			}
+			return newError("dict.%s() takes %d to %d arguments, got %d", name, lo, hi, len(args))
+		}
+		return nil
+	}
+	key := func(k object.Object) (object.HashKey, object.Object) {
+		hk, ok := unwrapPrimitive(k).(object.Hashable)
+		if !ok {
+			return object.HashKey{}, newError("unhashable type: %s", getObjectTypeString(k))
+		}
+		return hk.HashKey(), nil
+	}
+	var fn func(args ...object.Object) object.Object
+	switch name {
+	case "keys", "values", "items":
+		fn = func(args ...object.Object) object.Object {
+			if err := arity(args, 0, 0); err != nil {
+				return err
+			}
+			pairs := h.OrderedPairs()
+			out := make([]object.Object, len(pairs))
+			for i, p := range pairs {
+				switch name {
+				case "keys":
+					out[i] = p.Key
+				case "values":
+					out[i] = p.Value
+				default:
+					out[i] = &object.Tuple{Elements: []object.Object{p.Key, p.Value}}
+				}
+			}
+			return &object.Array{Elements: out}
+		}
+	case "get":
+		fn = func(args ...object.Object) object.Object {
+			if err := arity(args, 1, 2); err != nil {
+				return err
+			}
+			hk, err := key(args[0])
+			if err != nil {
+				return err
+			}
+			if p, ok := h.Pairs[hk]; ok {
+				return p.Value
+			}
+			if len(args) == 2 {
+				return args[1]
+			}
+			return NONE
+		}
+	case "pop":
+		fn = func(args ...object.Object) object.Object {
+			if err := arity(args, 1, 2); err != nil {
+				return err
+			}
+			hk, err := key(args[0])
+			if err != nil {
+				return err
+			}
+			if p, ok := h.Pairs[hk]; ok {
+				h.Delete(hk)
+				return p.Value
+			}
+			if len(args) == 2 {
+				return args[1]
+			}
+			return newError("KeyError: %s", object.Repr(args[0]))
+		}
+	case "update":
+		fn = func(args ...object.Object) object.Object {
+			if err := arity(args, 1, 1); err != nil {
+				return err
+			}
+			other, ok := args[0].(*object.Hash)
+			if !ok {
+				return newError("dict.update() expects a dict, got %s", getObjectTypeString(args[0]))
+			}
+			for _, p := range other.OrderedPairs() {
+				hk, _ := key(p.Key)
+				h.Set(hk, p)
+			}
+			return NONE
+		}
+	case "copy":
+		fn = func(args ...object.Object) object.Object {
+			if err := arity(args, 0, 0); err != nil {
+				return err
+			}
+			c := object.NewHash()
+			for _, p := range h.OrderedPairs() {
+				hk, _ := key(p.Key)
+				c.Set(hk, p)
+			}
+			return c
+		}
+	default:
+		return nil
+	}
+	return &object.Builtin{Fn: fn}
+}
+
+// evalSliceExpression implements x[start:stop:step] for strings (by
+// character), arrays and tuples, with Python's rules for omitted, negative
+// and out-of-range bounds.
+func evalSliceExpression(left, start, end, step object.Object, node ast.Node, ctx *CallContext) object.Object {
+	seq := unwrapPrimitive(left)
+	var n int
+	switch v := seq.(type) {
+	case *object.String:
+		n = v.Len()
+	case *object.Array:
+		n = len(v.Elements)
+	case *object.Tuple:
+		n = len(v.Elements)
+	default:
+		return newClassedError("TypeError", "'%s' object is not sliceable", node, ctx, getObjectTypeString(left))
+	}
+	idx, err := sliceIndices(n, start, end, step)
+	if err != "" {
+		return newErrorWithTrace("%s", node, ctx, err)
+	}
+	switch v := seq.(type) {
+	case *object.String:
+		var sb strings.Builder
+		for _, i := range idx {
+			sb.WriteString(v.CharAt(i))
+		}
+		result := &object.String{Value: sb.String()}
+		if left.Type() == object.INSTANCE_OBJ {
+			return wrapPrimitive(result, ctx.env, ctx)
+		}
+		return result
+	case *object.Array:
+		return &object.Array{Elements: pick(v.Elements, idx)}
+	default:
+		return &object.Tuple{Elements: pick(seq.(*object.Tuple).Elements, idx)}
+	}
+}
+
+func pick(elems []object.Object, idx []int) []object.Object {
+	out := make([]object.Object, len(idx))
+	for k, i := range idx {
+		out[k] = elems[i]
+	}
+	return out
+}
+
+// sliceIndices resolves start:stop:step against a sequence of length n,
+// following Python: omitted bounds default by step direction, negative bounds
+// count from the end, and out-of-range bounds are clamped.
+func sliceIndices(n int, start, end, step object.Object) ([]int, string) {
+	bound := func(o object.Object, name string) (int, bool, string) {
+		if o == nil {
+			return 0, false, ""
+		}
+		if _, isNone := o.(*object.None); isNone {
+			return 0, false, ""
+		}
+		i, ok := unwrapPrimitive(o).(*object.Integer)
+		if !ok {
+			return 0, false, fmt.Sprintf("slice %s must be an integer, got %s", name, getObjectTypeString(o))
+		}
+		return int(i.Value), true, ""
+	}
+	st, hasStep, err := bound(step, "step")
+	if err != "" {
+		return nil, err
+	}
+	if !hasStep {
+		st = 1
+	}
+	if st == 0 {
+		return nil, "slice step cannot be zero"
+	}
+	clamp := func(o object.Object, name string, def int) (int, string) {
+		v, ok, err := bound(o, name)
+		if err != "" || !ok {
+			return def, err
+		}
+		if v < 0 {
+			v += n
+		}
+		lo, hi := 0, n // forward: [0, n]
+		if st < 0 {
+			lo, hi = -1, n-1 // backward: [-1, n-1]
+		}
+		return max(lo, min(v, hi)), ""
+	}
+	defStart, defStop := 0, n
+	if st < 0 {
+		defStart, defStop = n-1, -1
+	}
+	from, err := clamp(start, "start", defStart)
+	if err != "" {
+		return nil, err
+	}
+	to, err := clamp(end, "stop", defStop)
+	if err != "" {
+		return nil, err
+	}
+	var idx []int
+	for i := from; (st > 0 && i < to) || (st < 0 && i > to); i += st {
+		idx = append(idx, i)
+	}
+	return idx, ""
+}
+
+// truthReduce implements any() (stopAt true) and all() (stopAt false).
+func truthReduce(name string, stopAt bool, args []object.Object) object.Object {
+	if len(args) != 1 {
+		return newError("%s() takes exactly one argument (%d given)", name, len(args))
+	}
+	items, ok := iterableItems(args[0])
+	if !ok {
+		return newError("'%s' object is not iterable", getObjectTypeString(args[0]))
+	}
+	for _, item := range items {
+		if isTruthy(item) == stopAt {
+			return nativeBoolToBooleanObject(stopAt)
+		}
+	}
+	return nativeBoolToBooleanObject(!stopAt)
+}
+
+// newClassedError is newErrorWithTrace for an error of a known class, so
+// ensnare (ClassName) matches it without inspecting the message.
+func newClassedError(class, format string, node ast.Node, ctx *CallContext, args ...any) object.Object {
+	err := newErrorWithTrace(format, node, ctx, args...)
+	if et, ok := err.(*object.ErrorWithTrace); ok {
+		et.CustomDetails["errorType"] = &object.String{Value: class}
+	}
+	return err
 }

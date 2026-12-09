@@ -247,11 +247,11 @@ grim ApiRequest:
             dict: Headers with added Authorization header
         ```
         auth_headers = {}
-        if headers["Accept"]:
+        if headers.get("Accept"):
             auth_headers["Accept"] = headers["Accept"]
-        if headers["Content-Type"]:
+        if headers.get("Content-Type"):
             auth_headers["Content-Type"] = headers["Content-Type"]
-        if headers["User-Agent"]:
+        if headers.get("User-Agent"):
             auth_headers["User-Agent"] = headers["User-Agent"]
         auth_headers["Authorization"] = auth_type + " " + token
         return auth_headers

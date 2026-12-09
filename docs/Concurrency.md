@@ -332,7 +332,7 @@ diverge worker:
     attempt:
         # Risky operation
         process_data()
-    ensnare error:
+    ensnare as error:
         print("Worker error:", error)
         # Handle error appropriately
 ```
@@ -428,19 +428,40 @@ The goroutine manager supports configurable limits:
 - Automatic signaling on completion
 - Thread-safe manager operations
 
+Goroutines that update shared variables must hold a `Lock`, or increments
+are lost:
+
+```carrion
+total = 0
+lock = Lock()
+diverge worker:
+    global total
+    for i in range(1000):
+        autoclose lock:      # acquired here, released when the block exits
+            total += 1
+converge
+```
+
+`lock.acquire()` and `lock.release()` are also available; releasing a lock
+that is not held raises an error.
+
 ## Error Handling
 
 ### Goroutine Errors
 
 ```carrion
 diverge error_prone:
-    # This will cause an error
-    result = 10 / 0  # Division by zero
-    
-converge error_prone
-# The error is contained within the goroutine
-print("Main thread continues normally")
+    result = 10 / 0  # ZeroDivisionError
+
+attempt:
+    converge error_prone
+ensnare (ZeroDivisionError) as e:
+    print("worker failed:", e.message)
 ```
+
+`converge` raises the first error from the goroutines it waits for. When
+several fail, named goroutines are checked in name order, so the reported
+error does not depend on scheduling.
 
 ### Validation Errors
 

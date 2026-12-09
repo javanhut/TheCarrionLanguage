@@ -1,0 +1,12 @@
+grim Pet:
+    spell f():
+        return 1
+spell g():
+    return 1
+for v in [42, 3.14, "s", True, [1], {"a": 1}, (1, 2), None, Pet(), g]:
+    print(type(v))
+print(Boolean("false").value, Boolean(0).value, Boolean("").value, Boolean("yes").value)
+print(Integer(12).gcd(18), Integer(4).lcm(6))
+v = Error("Kind", "held as a value")
+print("error values can be stored:", v)
+print(type(now()), type(Time().now()), type(OS.cwd()), OS == os)

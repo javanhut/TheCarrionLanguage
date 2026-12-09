@@ -120,8 +120,6 @@ grim Float:
             Float: The result of self.value ** exponent
         ```
         exp = exponent
-        if type(exponent) == "INSTANCE":
-            exp = exponent.value
         
         if exp == 0:
             return Float(1.0)

@@ -1,0 +1,24 @@
+# Module imported by import_demo.crl from a subdirectory.
+
+grim AdvancedMath:
+    init(mode = "Standard"):
+        self.mode = mode
+
+    spell fibonacci(n):
+        a = 0
+        b = 1
+        for i in range(n):
+            a, b = b, a + b
+        return a
+
+    spell factorial(n):
+        result = 1
+        for i in range(2, n + 1):
+            result *= i
+        return result
+
+    spell power(base, exponent):
+        return base ** exponent
+
+spell utility_function():
+    return "utility function from advanced_math module"

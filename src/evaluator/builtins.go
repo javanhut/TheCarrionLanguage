@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,7 +45,7 @@ var builtins = map[string]*object.Builtin{
 			}
 			switch arg := args[0].(type) {
 			case *object.String:
-				return object.NewInteger(int64(len(arg.Value)))
+				return object.NewInteger(int64(arg.Len()))
 			case *object.Array:
 				return object.NewInteger(int64(len(arg.Elements)))
 			case *object.Tuple:
@@ -81,7 +83,7 @@ var builtins = map[string]*object.Builtin{
 				case "String":
 					if value, exists := arg.Env.Get("value"); exists {
 						if str, isString := value.(*object.String); isString {
-							return object.NewInteger(int64(len(str.Value)))
+							return object.NewInteger(int64(str.Len()))
 						}
 					}
 					return newError("invalid String instance: missing value")
@@ -98,7 +100,7 @@ var builtins = map[string]*object.Builtin{
 		Fn: func(args ...object.Object) object.Object {
 			if len(args) == 0 {
 				fmt.Println()
-				return &object.None{}
+				return object.NONE
 			}
 
 			// Build the output string from all arguments
@@ -110,13 +112,13 @@ var builtins = map[string]*object.Builtin{
 			// Join with spaces and print with newline (default behavior)
 			output := strings.Join(parts, " ")
 			fmt.Println(output)
-			return &object.None{}
+			return object.NONE
 		},
 	},
 	"printn": {
 		Fn: func(args ...object.Object) object.Object {
 			if len(args) == 0 {
-				return &object.None{}
+				return object.NONE
 			}
 
 			// Build the output string from all arguments
@@ -128,14 +130,14 @@ var builtins = map[string]*object.Builtin{
 			// Join with spaces and print without newline
 			output := strings.Join(parts, " ")
 			fmt.Print(output)
-			return &object.None{}
+			return object.NONE
 		},
 	},
 	"printend": {
 		Fn: func(args ...object.Object) object.Object {
 			if len(args) < 1 {
 				fmt.Println()
-				return &object.None{}
+				return object.NONE
 			}
 
 			// Default end character is newline
@@ -178,7 +180,7 @@ var builtins = map[string]*object.Builtin{
 			// Join with spaces and print with specified end character
 			output := strings.Join(parts, " ")
 			fmt.Print(output + endChar)
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -394,62 +396,148 @@ var builtins = map[string]*object.Builtin{
 	"bool": {
 		Fn: func(args ...object.Object) object.Object {
 			if len(args) != 1 {
-				return newError("wrong number of arguments. got=%d, want=1", len(args))
+				return newError("bool() takes exactly one argument (%d given)", len(args))
 			}
-			switch arg := args[0].(type) {
-			case *object.Boolean:
-				return arg
-			case *object.Integer:
-				if arg.Value == 0 {
-					return FALSE
-				}
-				return TRUE
-			case *object.Float:
-				if arg.Value == 0.0 {
-					return FALSE
-				}
-				return TRUE
-			case *object.String:
-				if arg.Value == "" {
-					return FALSE
-				}
-				return TRUE
-			case *object.Array:
-				if len(arg.Elements) == 0 {
-					return FALSE
-				}
-				return TRUE
-			case *object.Hash:
-				if len(arg.Pairs) == 0 {
-					return FALSE
-				}
-				return TRUE
-			case *object.None:
-				return FALSE
-			default:
-				return TRUE
-			}
+			return nativeBoolToBooleanObject(isTruthy(args[0]))
 		},
 	},
+
 	"list": {
 		Fn: func(args ...object.Object) object.Object {
 			if len(args) != 1 {
-				return newError("wrong number of arguments. got=%d, want=1", len(args))
+				return newError("list() takes exactly one argument (%d given)", len(args))
 			}
-			switch arg := args[0].(type) {
-			case *object.String:
-				elements := make([]object.Object, len(arg.Value))
-				for i, char := range arg.Value {
-					elements[i] = &object.String{Value: string(char)}
-				}
-				return &object.Array{Elements: elements}
-			case *object.Tuple:
-				return &object.Array{Elements: arg.Elements}
-			default:
-				return newError("cannot convert %s to list", arg.Type())
+			items, ok := iterableItems(args[0])
+			if !ok {
+				return newError("cannot convert %s to list", getObjectTypeString(args[0]))
 			}
+			return &object.Array{Elements: slices.Clone(items)}
 		},
 	},
+	"sorted": {
+		Fn: func(args ...object.Object) object.Object {
+			if len(args) != 1 {
+				return newError("sorted() takes exactly one argument (%d given)", len(args))
+			}
+			items, ok := iterableItems(args[0])
+			if !ok {
+				return newError("'%s' object is not iterable", getObjectTypeString(args[0]))
+			}
+			out, err := sortedCopy(items)
+			if err != nil {
+				return err
+			}
+			return &object.Array{Elements: out}
+		},
+	},
+	"Lock": {
+		Fn: func(args ...object.Object) object.Object {
+			if len(args) != 0 {
+				return newError("Lock() takes no arguments (%d given)", len(args))
+			}
+			return object.NewLock()
+		},
+	},
+	"sum": {
+		Fn: func(args ...object.Object) object.Object {
+			if len(args) < 1 || len(args) > 2 {
+				return newError("sum() takes 1 or 2 arguments (%d given)", len(args))
+			}
+			items, ok := iterableItems(args[0])
+			if !ok {
+				return newError("'%s' object is not iterable", getObjectTypeString(args[0]))
+			}
+			var total object.Object = object.NewInteger(0)
+			if len(args) == 2 {
+				total = args[1]
+			}
+			for _, item := range items {
+				if total = evalInfixExpression("+", total, item, nil, nil, nil); isError(total) {
+					return total
+				}
+			}
+			return total
+		},
+	},
+	"any": {
+		Fn: func(args ...object.Object) object.Object { return truthReduce("any", true, args) },
+	},
+	"all": {
+		Fn: func(args ...object.Object) object.Object { return truthReduce("all", false, args) },
+	},
+	"reversed": {
+		Fn: func(args ...object.Object) object.Object {
+			if len(args) != 1 {
+				return newError("reversed() takes exactly one argument (%d given)", len(args))
+			}
+			items, ok := iterableItems(args[0])
+			if !ok {
+				return newError("'%s' object is not reversible", getObjectTypeString(args[0]))
+			}
+			out := slices.Clone(items)
+			slices.Reverse(out)
+			return &object.Array{Elements: out}
+		},
+	},
+	"zip": {
+		Fn: func(args ...object.Object) object.Object {
+			seqs := make([][]object.Object, len(args))
+			shortest := -1
+			for i, a := range args {
+				items, ok := iterableItems(a)
+				if !ok {
+					return newError("zip argument %d is not iterable", i+1)
+				}
+				seqs[i] = items
+				if shortest < 0 || len(items) < shortest {
+					shortest = len(items)
+				}
+			}
+			out := make([]object.Object, max(shortest, 0))
+			for row := range out {
+				tuple := make([]object.Object, len(seqs))
+				for col, seq := range seqs {
+					tuple[col] = seq[row]
+				}
+				out[row] = &object.Tuple{Elements: tuple}
+			}
+			return &object.Array{Elements: out}
+		},
+	},
+	"min": {
+		Fn: func(args ...object.Object) object.Object { return extremum("min", -1, args) },
+	},
+	"round": {
+		Fn: func(args ...object.Object) object.Object {
+			if len(args) < 1 || len(args) > 2 {
+				return newError("round() takes 1 or 2 arguments (%d given)", len(args))
+			}
+			x := unwrapPrimitive(args[0])
+			if !isNumeric(x) {
+				return newError("round() requires a number, got %s", getObjectTypeString(args[0]))
+			}
+			if len(args) == 1 {
+				if i, ok := x.(*object.Integer); ok {
+					return i
+				}
+				r := math.RoundToEven(toFloat(x)) // halves go to the even neighbour: round(2.5) == 2
+				if math.IsInf(r, 0) || math.IsNaN(r) || r > math.MaxInt64 || r < math.MinInt64 {
+					return newError("cannot round %s to an integer", object.FormatFloat(r))
+				}
+				return object.NewInteger(int64(r))
+			}
+			nd, ok := unwrapPrimitive(args[1]).(*object.Integer)
+			if !ok {
+				return newError("round() ndigits must be an integer, got %s", getObjectTypeString(args[1]))
+			}
+			if i, ok := x.(*object.Integer); ok && nd.Value >= 0 {
+				return i
+			}
+			scale := math.Pow(10, float64(nd.Value))
+			return &object.Float{Value: math.RoundToEven(toFloat(x)*scale) / scale}
+		},
+	},
+
 	"tuple": {
 		Fn: func(args ...object.Object) object.Object {
 			if len(args) != 1 {
@@ -524,35 +612,7 @@ var builtins = map[string]*object.Builtin{
 	},
 
 	"max": {
-		Fn: func(args ...object.Object) object.Object {
-			if len(args) == 0 {
-				return newError("max requires at least one argument")
-			}
-
-			var nums []float64
-			for _, arg := range args {
-				switch v := arg.(type) {
-				case *object.Integer:
-					nums = append(nums, float64(v.Value))
-				case *object.Float:
-					nums = append(nums, v.Value)
-				default:
-					return newError("max: unsupported type %s", arg.Type())
-				}
-			}
-
-			maxVal := nums[0]
-			for _, n := range nums[1:] {
-				if n > maxVal {
-					maxVal = n
-				}
-			}
-
-			if maxVal == float64(int64(maxVal)) {
-				return object.NewInteger(int64(maxVal))
-			}
-			return &object.Float{Value: maxVal}
-		},
+		Fn: func(args ...object.Object) object.Object { return extremum("max", 1, args) },
 	},
 
 	"abs": {
@@ -723,7 +783,7 @@ var builtins = map[string]*object.Builtin{
 
 			// Iterate over the hash's pairs.
 			var result []object.Object
-			for _, pair := range hashObj.Pairs {
+			for _, pair := range hashObj.OrderedPairs() {
 				switch filter {
 				case "":
 					// Default: return both key and value in a tuple.
@@ -749,10 +809,7 @@ var builtins = map[string]*object.Builtin{
 				if grimObj, ok := stdlibEnv.Get("Array"); ok {
 					if grimoire, isGrim := grimObj.(*object.Grimoire); isGrim {
 						// Create instance exactly like the normal grimoire constructor
-						instance := &object.Instance{
-							Grimoire: grimoire,
-							Env:      object.NewEnclosedEnvironment(grimoire.Env),
-						}
+						instance := object.NewInstance(grimoire)
 
 						// Set self reference and elements
 						instance.Env.Set("self", instance)
@@ -785,10 +842,10 @@ var builtins = map[string]*object.Builtin{
 			if !ok {
 				return newError("ord argument must be STRING, got=%s", args[0].Type())
 			}
-			if len(str.Value) != 1 {
-				return newError("ord expects a single character string, got length %d", len(str.Value))
+			if str.Len() != 1 {
+				return newError("ord expects a single character string, got length %d", str.Len())
 			}
-			return object.NewInteger(int64(str.Value[0]))
+			return object.NewInteger(int64([]rune(str.Value)[0]))
 		},
 	},
 	"chr": {
@@ -849,10 +906,7 @@ var builtins = map[string]*object.Builtin{
 			}
 
 			// Create a new File instance
-			instance := &object.Instance{
-				Grimoire: fileGrim,
-				Env:      object.NewEnclosedEnvironment(fileGrim.Env),
-			}
+			instance := object.NewInstance(fileGrim)
 
 			// Set self reference
 			instance.Env.Set("self", instance)
@@ -964,10 +1018,7 @@ func wrapPrimitiveForBuiltin(obj object.Object) object.Object {
 	if grimObj, ok := stdlibEnv.Get(grimName); ok {
 		if grimoire, isGrim := grimObj.(*object.Grimoire); isGrim {
 			// Create instance exactly like the normal grimoire constructor
-			instance := &object.Instance{
-				Grimoire: grimoire,
-				Env:      object.NewEnclosedEnvironment(grimoire.Env),
-			}
+			instance := object.NewInstance(grimoire)
 
 			// Set up the instance environment
 			instance.Env.Set("self", instance)
@@ -1008,7 +1059,7 @@ func extractIntegerValue(obj object.Object) (int64, error) {
 func jsonToCarrionObject(data any) object.Object {
 	switch v := data.(type) {
 	case nil:
-		return &object.None{}
+		return object.NONE
 	case bool:
 		if v {
 			return &object.Boolean{Value: true}
@@ -1034,10 +1085,10 @@ func jsonToCarrionObject(data any) object.Object {
 		}
 		for key, value := range v {
 			keyObj := &object.String{Value: key}
-			result.Pairs[keyObj.HashKey()] = object.HashPair{
+			result.Set(keyObj.HashKey(), object.HashPair{
 				Key:   keyObj,
 				Value: jsonToCarrionObject(value),
-			}
+			})
 		}
 		return result
 	default:

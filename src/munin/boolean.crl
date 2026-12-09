@@ -31,22 +31,7 @@ grim Boolean:
             if value == "False" or value == "false":
                 self.value = False
             else:
-                if type(value) == "STRING":
-                    self.value = len(value) > 0
-                else:
-                    if type(value) == "INTEGER" or type(value) == "FLOAT":
-                        self.value = value != 0
-                    else:
-                        if value == None:
-                            self.value = False
-                        else:
-                            if type(value) == "INSTANCE":
-                                if value.value != None:
-                                    self.value = value.value
-                                else:
-                                    self.value = False
-                            else:
-                                self.value = value
+                self.value = bool(value)
     
     ```
     Converts the boolean value to its integer representation.
@@ -106,9 +91,6 @@ grim Boolean:
     ```
     spell and_with(other):
         other_val = other
-        # Extract value from grimoire objects for comparison
-        if type(other) == "INSTANCE":
-            other_val = other.value
         return Boolean(self.value and other_val)
     
     ```
@@ -126,9 +108,6 @@ grim Boolean:
     ```
     spell or_with(other):
         other_val = other
-        # Extract value from grimoire objects for comparison
-        if type(other) == "INSTANCE":
-            other_val = other.value
         return Boolean(self.value or other_val)
     
     ```
@@ -146,9 +125,6 @@ grim Boolean:
     ```
     spell xor_with(other):
         other_val = other
-        # Extract value from grimoire objects for comparison
-        if type(other) == "INSTANCE":
-            other_val = other.value
         return Boolean((self.value and not other_val) or (not self.value and other_val))
     
     ```
@@ -166,9 +142,6 @@ grim Boolean:
     ```
     spell implies(other):
         other_val = other
-        # Extract value from grimoire objects for comparison
-        if type(other) == "INSTANCE":
-            other_val = other.value
         return Boolean(not self.value or other_val)
     
     ```

@@ -160,8 +160,6 @@ grim Integer:
         ```
         a = self.value
         b = other
-        if type(other) == "INSTANCE":
-            b = other.value
         
         if a < 0:
             a = -a
@@ -189,8 +187,6 @@ grim Integer:
         ```
         a = self.value
         b = other
-        if type(other) == "INSTANCE":
-            b = other.value
         
         gcd_val = self.gcd(b)
         lcm_val = (a * b) // gcd_val

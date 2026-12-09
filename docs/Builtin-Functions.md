@@ -76,14 +76,14 @@ len((1, 2, 3))         # → 3
 ### `type(object)`
 Returns the type of an object as a string.
 ```python
-type(42)         # → "INTEGER"
-type(3.14)       # → "FLOAT"
-type("hello")    # → "STRING"
-type(True)       # → "BOOLEAN"
-type([1, 2, 3])  # → "ARRAY"
+type(42)         # → "Integer"
+type(3.14)       # → "Float"
+type("hello")    # → "String"
+type(True)       # → "Boolean"
+type([1, 2, 3])  # → "Array"
 type({"a": 1})   # → "Map"
-type((1, 2))     # → "TUPLE"
-type(None)       # → "NONE"
+type((1, 2))     # → "Tuple"
+type(None)       # → "None"
 ```
 
 ### `print(*args)`
@@ -113,13 +113,18 @@ range(0, 10, 2)  # → [0, 2, 4, 6, 8]
 range(10, 0, -1) # → [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 ```
 
-### `max(*args)`
-Returns the maximum value from the arguments.
+### `max(*args)` / `min(*args)`
+Return the largest (smallest) of the arguments, or of a single iterable.
+Mixing values with no ordering (e.g. a number and a string) is an error.
 ```python
 max(1, 5, 3, 2)      # → 5
 max([10, 20, 15])    # → 20
 max("apple", "zoo")  # → "zoo" (lexicographic)
 ```
+
+### `round(number, ndigits=None)`
+Rounds half to even, like Python: `round(2.5)` → `2`, `round(3.5)` → `4`.
+Without `ndigits` the result is an Integer; with it, a Float: `round(2.567, 2)` → `2.57`.
 
 ### `abs(value)`
 Returns the absolute value of a number.
@@ -146,6 +151,24 @@ chr(48)     # → "0"
 ```
 
 ## Collection Functions
+
+### `sorted(iterable)`
+Returns a new, stably sorted Array: `sorted([3, 1, 2])` → `[1, 2, 3]`, `sorted("cab")` → `["a", "b", "c"]`.
+
+### `sum(iterable, start=0)`
+Adds the items to `start` with `+`: `sum([1, 2, 3])` → `6`, `sum([[1], [2]], [])` → `[1, 2]`.
+
+### `any(iterable)` / `all(iterable)`
+`any` is `True` if some item is truthy; `all` is `True` if every item is (and for an empty iterable).
+
+### `zip(*iterables)`
+Returns an Array of tuples pairing up items, stopping at the shortest input: `zip([1, 2, 3], "ab")` → `[(1, "a"), (2, "b")]`.
+
+### `reversed(iterable)`
+Returns the items in reverse order as an Array: `reversed("ab")` → `["b", "a"]`.
+
+### `Lock()`
+Returns a lock with `acquire()` and `release()`. `autoclose lock:` holds it for a block. See [Concurrency](Concurrency.md).
 
 ### `enumerate(array)`
 Returns an array of (index, value) tuples.
@@ -328,7 +351,7 @@ The module registration system automatically:
 ### Type Checking and Conversion
 ```python
 value = input("Enter a number: ")
-if type(value) == "STRING":
+if type(value) == "String":
     number = float(value)
     print("You entered:", number)
     print("Absolute value:", abs(number))

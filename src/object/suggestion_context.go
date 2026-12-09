@@ -101,8 +101,13 @@ func FindSimilarNames(target string, candidates []string, maxDistance int) []str
 	}
 
 	var matches []candidateWithDistance
+	seen := make(map[string]bool, len(candidates))
 
 	for _, candidate := range candidates {
+		if seen[candidate] {
+			continue // the same name can come from several scopes
+		}
+		seen[candidate] = true
 		dist := LevenshteinDistance(target, candidate)
 		if dist <= maxDistance && dist > 0 { // dist > 0 excludes exact matches
 			matches = append(matches, candidateWithDistance{
@@ -113,8 +118,11 @@ func FindSimilarNames(target string, candidates []string, maxDistance int) []str
 	}
 
 	// Sort by distance (closest first)
-	sort.Slice(matches, func(i, j int) bool {
-		return matches[i].distance < matches[j].distance
+	sort.Slice(matches, func(i, j int) bool { // ties broken by name: stable output
+		if matches[i].distance != matches[j].distance {
+			return matches[i].distance < matches[j].distance
+		}
+		return matches[i].name < matches[j].name
 	})
 
 	// Limit to top 3

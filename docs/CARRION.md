@@ -25,7 +25,7 @@
 The REPL now features a comprehensive interactive help system called **Mimir** (named after Odin's wisdom-seeking raven):
 
 ```python
-// Launch interactive help in REPL
+# Launch interactive help in REPL
 mimir
 ```
 
@@ -48,13 +48,13 @@ Intelligent auto-completion for:
 All operators now work correctly with tuple unpacking and variable assignment:
 
 ```python
-// Tuple unpacking now works with all operators
+# Tuple unpacking now works with all operators
 x, y = (10, 20)
-x++        // Post-increment ✅
-++y        // Pre-increment ✅
-x += 5     // Compound assignment ✅
-y -= 3     // All compound operators work ✅
-z = -x     // Unary minus fixed ✅
+x++        # Post-increment ✅
+++y        # Pre-increment ✅
+x += 5     # Compound assignment ✅
+y -= 3     # All compound operators work ✅
+z = -x     # Unary minus fixed ✅
 ```
 
 ### 📝 Enhanced String Operations
@@ -62,20 +62,20 @@ Strings now support indexing and enhanced grimoire methods:
 
 ```python
 s = "Hello World"
-print(s[0])     // "H" - Direct indexing
-print(s[-1])    // "d" - Negative indexing
+print(s[0])     # "H" - Direct indexing
+print(s[-1])    # "d" - Negative indexing
 
 sg = String(s)
-print(sg.upper())    // "HELLO WORLD"
-print(sg.find("World"))  // 6
+print(sg.upper())    # "HELLO WORLD"
+print(sg.find("World"))  # 6
 ```
 
 ### 🔢 Character Conversion Functions
 New built-in functions for character/ASCII conversion:
 
 ```python
-print(ord("A"))  // 65 - Character to ASCII
-print(chr(65))   // "A" - ASCII to character
+print(ord("A"))  # 65 - Character to ASCII
+print(chr(65))   # "A" - ASCII to character
 ```  
 
 
@@ -268,14 +268,14 @@ while x < 10:
     else:
         print(x)
     x++
-// should return all odds
+# should return all odds
 i = 0
 while i < 10:
     if x == 3:
         stop
     else:
         print(i)
-// Should output 0,1,2
+# Should output 0,1,2
 
 ```
 
@@ -491,13 +491,13 @@ Finally resolve just finishes the functionality that if specified will always ru
 
 ```python
 
-// Custom error
- // Define a custom error
+# Custom error
+ # Define a custom error
 grim ValueError:
     spell init(message):
         self.message = message
 
-// Raise a custom error
+# Raise a custom error
 attempt:
     raise ValueError("Invalid value")
 ensnare (ValueError):
@@ -514,10 +514,10 @@ Raise is the keyword to throw an error because i love you and its easy.
 now There is some checks you can do here for error handling. You have literally a check statement. This statement will  check if a condition is true and return an error otherwise
 ```python
 x = 10
-// Should pass
+# Should pass
 check (x == 10, f"x should equal 10 got: {x}")
 
-// Should fail and raise assertion check error
+# Should fail and raise assertion check error
 check (x == 12, f"x should equal 12 got: {x}")
 ```
 See i really do love you makes sense right?
@@ -557,38 +557,38 @@ The Munin standard library (named after Odin's raven) provides essential functio
 The standard library is automatically loaded when Carrion starts. You can check the loaded modules with:
 
 ```python
-modules()  // List all available modules
-version()  // Check Carrion and Munin versions
-help()     // Get basic help information
-mimir      // Launch interactive help system (REPL only)
+modules()  # List all available modules
+version()  # Check Carrion and Munin versions
+help()     # Get basic help information
+mimir      # Launch interactive help system (REPL only)
 ```
 
 ## Example: Using Enhanced Standard Library
 
 ```python
-// Enhanced Array operations
+# Enhanced Array operations
 arr = Array([3, 1, 4, 1, 5])
 arr.append(9)
-print(arr.sort())        // [1, 1, 3, 4, 5, 9]
-print(arr.contains(3))   // True
-print(arr.length())      // 6
+print(arr.sort())        # [1, 1, 3, 4, 5, 9]
+print(arr.contains(3))   # True
+print(arr.length())      # 6
 
-// String manipulation with indexing
+# String manipulation with indexing
 s = "Hello World"
-print(s[0])              // "H"
-print(s[-1])             // "d"
+print(s[0])              # "H"
+print(s[-1])             # "d"
 sg = String(s)
-print(sg.upper())        // "HELLO WORLD"
-print(sg.find("World"))  // 6
+print(sg.upper())        # "HELLO WORLD"
+print(sg.find("World"))  # 6
 
-// Integer utilities
+# Integer utilities
 num = Integer(42)
-print(num.to_bin())      // "0b101010"
-print(num.to_hex())      // "0x2a"
+print(num.to_bin())      # "0b101010"
+print(num.to_hex())      # "0x2a"
 
-// Character conversion
-print(ord("A"))          // 65
-print(chr(65))           // "A"
+# Character conversion
+print(ord("A"))          # 65
+print(chr(65))           # "A"
 ```
 
 # Language Reference
@@ -697,11 +697,11 @@ bifrost install --global http-client
 ### Using Packages in Carrion
 
 ```python
-// Import installed packages
+# Import installed packages
 import "json-utils/parser"
 import "http-client/request"
 
-// Use package functions
+# Use package functions
 json_data = parser.parse_json('{"key": "value"}')
 response = request.get("https://api.example.com")
 ```

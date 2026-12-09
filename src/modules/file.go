@@ -316,7 +316,7 @@ var FileBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "failed to close file: " + err.Error()}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -405,7 +405,7 @@ var FileBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "failed to flush file: " + err.Error()}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -479,7 +479,7 @@ var FileBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to write file '" + pathStr + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -502,7 +502,7 @@ var FileBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to append to file '" + pathStr + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -602,7 +602,7 @@ var FileBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to write file '" + pathStr + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -625,7 +625,7 @@ var FileBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to append to file '" + pathStr + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -683,7 +683,7 @@ var FileBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to write file '" + pathStr + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -736,7 +736,7 @@ var FileBuiltins = map[string]*object.Builtin{
 			}
 
 			// EOF reached - return None
-			return &object.None{}
+			return object.NONE
 		},
 	},
 

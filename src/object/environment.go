@@ -1,15 +1,22 @@
 package object
 
-import "maps"
+import (
+	"maps"
+	"sync"
+)
 
 import "github.com/javanhut/TheCarrionLanguage/src/debug"
 
 // environment.go
+// Environment is safe for concurrent use: diverge blocks share their
+// enclosing scopes with the code that spawned them.
 type Environment struct {
+	mu          sync.RWMutex
 	store       map[string]Object
 	outer       *Environment
 	debugConfig *debug.Config
 	globalVars  map[string]bool // tracks which variables are declared as global
+	nonlocals   map[string]bool // tracks which variables are declared nonlocal
 }
 
 func NewEnvironment() *Environment {
@@ -25,20 +32,25 @@ func NewEnclosedEnvironment(outer *Environment) *Environment {
 }
 
 func (e *Environment) Get(name string) (Object, bool) {
-	obj, ok := e.store[name]
-	if !ok && e.outer != nil {
-		obj, ok = e.outer.Get(name)
+	for env := e; env != nil; env = env.outer {
+		if obj, ok := env.GetLocal(name); ok {
+			return obj, true
+		}
 	}
-	return obj, ok
+	return nil, false
 }
 
 func (e *Environment) Set(name string, val Object) Object {
+	e.mu.Lock()
 	e.store[name] = val
+	e.mu.Unlock()
 	return val
 }
 
 func (e *Environment) GetNames() []string {
-	names := make([]string, 0)
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	names := make([]string, 0, len(e.store))
 	for name := range e.store {
 		names = append(names, name)
 	}
@@ -47,29 +59,6 @@ func (e *Environment) GetNames() []string {
 
 func (e *Environment) GetOuter() *Environment {
 	return e.outer
-}
-
-// Clone creates a deep copy of the environment to prevent shared references
-func (e *Environment) Clone() *Environment {
-	clone := NewEnvironment()
-
-	// Copy all variables from this environment
-	maps.Copy(clone.store, e.store)
-
-	// Copy global variable markers
-	maps.Copy(clone.globalVars, e.globalVars)
-
-	// Recursively clone the outer environment if it exists
-	if e.outer != nil {
-		clone.outer = e.outer.Clone()
-	}
-
-	// Copy debug config if present
-	if e.debugConfig != nil {
-		clone.debugConfig = e.debugConfig
-	}
-
-	return clone
 }
 
 // SetDebugConfig sets the debug configuration for this environment
@@ -108,21 +97,56 @@ func (e *Environment) SetGlobal(name string, val Object) Object {
 	for globalEnv.outer != nil {
 		globalEnv = globalEnv.outer
 	}
-	globalEnv.store[name] = val
-	return val
+	return globalEnv.Set(name, val)
 }
 
-// SetWithGlobalCheck sets a variable, checking if it should be set in global scope
+// SetWithGlobalCheck assigns name, honouring global and nonlocal declarations.
 func (e *Environment) SetWithGlobalCheck(name string, val Object) Object {
 	if e.IsGlobal(name) {
 		return e.SetGlobal(name, val)
 	}
+	if e.IsNonlocal(name) {
+		for o := e.outer; o != nil; o = o.outer {
+			if _, ok := o.GetLocal(name); ok {
+				return o.Set(name, val)
+			}
+		}
+	}
 	return e.Set(name, val)
+}
+
+// MarkNonlocal declares that name refers to a binding in an enclosing scope.
+func (e *Environment) MarkNonlocal(name string) {
+	if e.nonlocals == nil {
+		e.nonlocals = make(map[string]bool)
+	}
+	e.nonlocals[name] = true
+}
+
+func (e *Environment) IsNonlocal(name string) bool {
+	return e.nonlocals[name]
+}
+
+// GetLocal looks name up in this scope only, never in enclosing ones.
+func (e *Environment) GetLocal(name string) (Object, bool) {
+	e.mu.RLock()
+	obj, ok := e.store[name]
+	e.mu.RUnlock()
+	return obj, ok
+}
+
+// HasEnclosing reports whether an enclosing scope binds name.
+func (e *Environment) HasEnclosing(name string) bool {
+	if e.outer == nil {
+		return false
+	}
+	_, ok := e.outer.Get(name)
+	return ok
 }
 
 // GetStore returns a copy of the environment's store for external access
 func (e *Environment) GetStore() map[string]Object {
-	result := make(map[string]Object)
-	maps.Copy(result, e.store)
-	return result
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return maps.Clone(e.store)
 }

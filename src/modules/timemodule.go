@@ -81,7 +81,7 @@ var TimeModule = map[string]*object.Builtin{
 					return &object.Error{Message: "timeSleep duration cannot be negative"}
 				}
 				time.Sleep(time.Duration(intVal) * time.Second)
-				return &object.None{}
+				return object.NONE
 			}
 
 			// Try to get float value
@@ -91,7 +91,7 @@ var TimeModule = map[string]*object.Builtin{
 				}
 				nanos := int64(floatVal * 1_000_000_000)
 				time.Sleep(time.Duration(nanos))
-				return &object.None{}
+				return object.NONE
 			}
 
 			// Check for Duration type
@@ -100,7 +100,7 @@ var TimeModule = map[string]*object.Builtin{
 					return &object.Error{Message: "timeSleep duration cannot be negative"}
 				}
 				time.Sleep(durVal.Value)
-				return &object.None{}
+				return object.NONE
 			}
 
 			return &object.Error{Message: "timeSleep argument must be INTEGER, FLOAT, or DURATION, got " + string(args[0].Type())}

@@ -316,6 +316,32 @@ grim Time:
         return second(time_obj)
     
     # Duration calculations
+    spell format_timestamp(timestamp, layout = "2006-01-02 15:04:05"):
+        ```
+        Format a Unix timestamp as a string.
+
+        Args:
+            timestamp: Unix timestamp in seconds
+            layout: Go reference-time layout (default "2006-01-02 15:04:05")
+
+        Returns:
+            str: The formatted time
+        ```
+        return timeFormat(timestamp, layout)
+
+    spell format_time(time_obj, layout = "2006-01-02 15:04:05"):
+        ```
+        Format a Time object as a string.
+
+        Args:
+            time_obj: Time object
+            layout: Go reference-time layout (default "2006-01-02 15:04:05")
+
+        Returns:
+            str: The formatted time
+        ```
+        return formatTime(time_obj, layout)
+
     spell since_timestamp(timestamp):
         ```
         Get duration since given timestamp.
@@ -482,15 +508,6 @@ grim Time:
         return local(time_obj)
 
 ```Convenience functions for common time operations```
-spell now():
-    ```
-    Get current Unix timestamp.
-    
-    Returns:
-        int: Current Unix timestamp in seconds
-    ```
-    return timeNow()
-
 spell sleep(seconds):
     ```
     Sleep for specified number of seconds.
@@ -545,6 +562,19 @@ spell time_diff(timestamp1, timestamp2):
         float: Difference in seconds (timestamp1 - timestamp2)
     ```
     return timeDiff(timestamp1, timestamp2)
+
+spell format_time(timestamp, layout = "2006-01-02 15:04:05"):
+    ```
+    Format a Unix timestamp as a string.
+
+    Args:
+        timestamp: Unix timestamp in seconds
+        layout: Go reference-time layout (default "2006-01-02 15:04:05")
+
+    Returns:
+        str: The formatted time
+    ```
+    return timeFormat(timestamp, layout)
 
 spell create_duration_seconds(n):
     ```

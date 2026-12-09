@@ -2,12 +2,18 @@ package object
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"math"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/javanhut/TheCarrionLanguage/src/ast"
 )
@@ -45,7 +51,7 @@ const (
 	DURATION_OBJ          = "DURATION"
 )
 
-var NONE = &None{}
+var NONE = &None{Value: "None"}
 
 type Integer struct {
 	Value int64
@@ -79,21 +85,44 @@ type Float struct {
 }
 
 func (f *Float) Type() ObjectType { return FLOAT_OBJ }
-func (f *Float) Inspect() string  { return fmt.Sprintf("%f", f.Value) }
+func (f *Float) Inspect() string  { return FormatFloat(f.Value) }
+
+// FormatFloat renders a float the way Python's repr does: the shortest
+// string that round-trips, with ".0" on integral values.
+func FormatFloat(v float64) string {
+	switch {
+	case math.IsInf(v, 1):
+		return "inf"
+	case math.IsInf(v, -1):
+		return "-inf"
+	case math.IsNaN(v):
+		return "nan"
+	}
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".e") {
+		s += ".0"
+	}
+	return s
+}
 
 type Boolean struct {
 	Value bool
 }
 
 func (b *Boolean) Type() ObjectType { return BOOLEAN_OBJ }
-func (b *Boolean) Inspect() string  { return fmt.Sprintf("%t", b.Value) }
+func (b *Boolean) Inspect() string {
+	if b.Value {
+		return "True"
+	}
+	return "False"
+}
 
 type None struct {
 	Value string
 }
 
 func (n *None) Type() ObjectType { return NONE_OBJ }
-func (n *None) Inspect() string  { return fmt.Sprintf("%s", n.Value) }
+func (n *None) Inspect() string  { return "None" }
 
 type ReturnValue struct {
 	Value Object
@@ -120,7 +149,7 @@ func IsError(obj Object) bool {
 	default:
 		// Also check for types that might not have standard ObjectType
 		switch obj.(type) {
-		case *Error, *ErrorWithTrace, *EnhancedError, *CustomError, *CaughtError:
+		case *Error, *ErrorWithTrace, *EnhancedError, *CaughtError:
 			return true
 		}
 		return false
@@ -157,10 +186,71 @@ func (f *Function) Type() ObjectType { return FUNCTION_OBJ }
 
 type String struct {
 	Value string
+
+	// Lazily computed character view. Strings are indexed by character, not
+	// byte; ASCII strings (the common case) keep O(1) byte indexing, others
+	// build a rune slice once.
+	kind  atomic.Int32 // 0 unknown, 1 ASCII, 2 multibyte
+	runes atomic.Pointer[[]rune]
 }
 
 func (s *String) Type() ObjectType { return STRING_OBJ }
 func (s *String) Inspect() string  { return s.Value }
+
+func (s *String) isASCII() bool {
+	switch s.kind.Load() {
+	case 1:
+		return true
+	case 2:
+		return false
+	}
+	ascii := true
+	for i := 0; i < len(s.Value); i++ {
+		if s.Value[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		s.kind.Store(1)
+	} else {
+		s.kind.Store(2)
+	}
+	return ascii
+}
+
+func (s *String) runeView() []rune {
+	if r := s.runes.Load(); r != nil {
+		return *r
+	}
+	r := []rune(s.Value)
+	s.runes.Store(&r)
+	return r
+}
+
+// Len is the length in characters.
+func (s *String) Len() int {
+	if s.isASCII() {
+		return len(s.Value)
+	}
+	return len(s.runeView())
+}
+
+// CharAt returns the character at index i, 0 <= i < Len().
+func (s *String) CharAt(i int) string {
+	if s.isASCII() {
+		return s.Value[i : i+1]
+	}
+	return string(s.runeView()[i])
+}
+
+// Substring returns characters [i, j), 0 <= i <= j <= Len().
+func (s *String) Substring(i, j int) string {
+	if s.isASCII() {
+		return s.Value[i:j]
+	}
+	return string(s.runeView()[i:j])
+}
 
 type BuiltinFunction func(args ...Object) Object
 
@@ -180,7 +270,7 @@ func (ao *Array) Inspect() string {
 	var out bytes.Buffer
 	elems := make([]string, 0, len(ao.Elements))
 	for _, e := range ao.Elements {
-		elems = append(elems, e.Inspect())
+		elems = append(elems, Repr(e))
 	}
 	out.WriteString("[")
 	out.WriteString(strings.Join(elems, ", "))
@@ -214,26 +304,95 @@ func (s *String) HashKey() HashKey {
 }
 
 func (f *Float) HashKey() HashKey {
-	// Convert float to its bit representation for hashing
-	bits := uint64(f.Value * 1000000) // Multiply by 1M to preserve 6 decimal places
-	return HashKey{Type: f.Type(), Value: bits}
+	// Integral floats hash like the equal integer, so m[1] and m[1.0] are the same key.
+	if f.Value == math.Trunc(f.Value) && math.Abs(f.Value) < 1<<63 {
+		return HashKey{Type: INTEGER_OBJ, Value: uint64(int64(f.Value))}
+	}
+	return HashKey{Type: f.Type(), Value: math.Float64bits(f.Value)}
 }
 
 type HashPair struct {
 	Key   Object
 	Value Object
 }
+
+// Hash is an insertion-ordered map. Pairs gives O(1) lookup; order records
+// the sequence in which keys were first added through Set. Always add keys
+// with Set and remove them with Delete so the two stay in step.
 type Hash struct {
 	Pairs map[HashKey]HashPair
+	order []HashKey
+}
+
+func NewHash() *Hash {
+	return &Hash{Pairs: make(map[HashKey]HashPair)}
+}
+
+// Set inserts or replaces a pair. Replacing keeps the key's original position.
+func (h *Hash) Set(key HashKey, pair HashPair) {
+	if h.Pairs == nil {
+		h.Pairs = make(map[HashKey]HashPair)
+	}
+	if old, exists := h.Pairs[key]; exists {
+		pair.Key = old.Key // like Python: {1: a, 1.0: b} keeps key 1, value b
+	} else {
+		h.order = append(h.order, key)
+	}
+	h.Pairs[key] = pair
+}
+
+// Delete removes a key, keeping the order of the remaining keys.
+func (h *Hash) Delete(key HashKey) {
+	if _, exists := h.Pairs[key]; !exists {
+		return
+	}
+	delete(h.Pairs, key)
+	if i := slices.Index(h.order, key); i >= 0 {
+		h.order = slices.Delete(h.order, i, i+1)
+	}
+}
+
+// OrderedPairs returns the pairs in insertion order. Keys written straight
+// into Pairs (bypassing Set) follow, sorted, so iteration is deterministic.
+func (h *Hash) OrderedPairs() []HashPair {
+	out := make([]HashPair, 0, len(h.Pairs))
+	if len(h.order) == len(h.Pairs) {
+		for _, k := range h.order {
+			out = append(out, h.Pairs[k])
+		}
+		return out
+	}
+	seen := make(map[HashKey]bool, len(h.order))
+	for _, k := range h.order {
+		if p, ok := h.Pairs[k]; ok && !seen[k] {
+			seen[k] = true
+			out = append(out, p)
+		}
+	}
+	var rest []HashKey
+	for k := range h.Pairs {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	slices.SortFunc(rest, func(a, b HashKey) int {
+		if c := cmp.Compare(a.Type, b.Type); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Value, b.Value)
+	})
+	for _, k := range rest {
+		out = append(out, h.Pairs[k])
+	}
+	return out
 }
 
 func (h *Hash) Type() ObjectType { return MAP_OBJ }
 func (h *Hash) Inspect() string {
 	var out bytes.Buffer
 	pairs := []string{}
-	for _, pair := range h.Pairs {
-		pairs = append(pairs, fmt.Sprintf("%s: %s",
-			pair.Key.Inspect(), pair.Value.Inspect()))
+	for _, pair := range h.OrderedPairs() {
+		pairs = append(pairs, Repr(pair.Key)+": "+Repr(pair.Value))
 	}
 	out.WriteString("{")
 	out.WriteString(strings.Join(pairs, ", "))
@@ -254,10 +413,13 @@ func (t *Tuple) Inspect() string {
 	var out bytes.Buffer
 	elems := []string{}
 	for _, e := range t.Elements {
-		elems = append(elems, e.Inspect())
+		elems = append(elems, Repr(e))
 	}
 	out.WriteString("(")
 	out.WriteString(strings.Join(elems, ", "))
+	if len(elems) == 1 {
+		out.WriteString(",")
+	}
 	out.WriteString(")")
 	return out.String()
 }
@@ -281,6 +443,13 @@ func (s *Grimoire) Inspect() string {
 type Instance struct {
 	Grimoire *Grimoire
 	Env      *Environment
+}
+
+// NewInstance creates an instance of g. Its environment holds the instance's
+// own fields and nothing else: it is not enclosed by any outer scope, so a
+// global variable can never be read as obj.attr or mistaken for a field.
+func NewInstance(g *Grimoire) *Instance {
+	return &Instance{Grimoire: g, Env: NewEnclosedEnvironment(nil)}
 }
 
 func (i *Instance) Type() ObjectType { return INSTANCE_OBJ }
@@ -325,6 +494,9 @@ func (ce *CaughtError) Inspect() string  { return ce.OriginalError.Inspect() }
 // GetMessage returns the error message
 func (ce *CaughtError) GetMessage() string {
 	if errWithTrace, ok := ce.OriginalError.(*ErrorWithTrace); ok {
+		if raw, ok := errWithTrace.CustomDetails["message"].(*String); ok {
+			return raw.Value
+		}
 		return errWithTrace.Message
 	}
 	if customErr, ok := ce.OriginalError.(*CustomError); ok {
@@ -391,6 +563,16 @@ type Goroutine struct {
 	Error     Object
 	IsRunning bool
 	cleaned   bool // Track if cleanup has been performed
+	doneOnce  sync.Once
+}
+
+// MarkDone signals completion by closing Done. Closing (not sending) means
+// every waiter is released, however many times converge waits on it; the
+// Once makes it safe to call from both the goroutine and Cleanup.
+func (g *Goroutine) MarkDone() {
+	if g.Done != nil {
+		g.doneOnce.Do(func() { close(g.Done) })
+	}
 }
 
 func (g *Goroutine) Type() ObjectType { return GOROUTINE_OBJ }
@@ -408,15 +590,7 @@ func (g *Goroutine) Cleanup() {
 	}
 	g.cleaned = true
 
-	// Close the Done channel if it's not already closed
-	if g.Done != nil {
-		select {
-		case <-g.Done:
-			// Channel already closed or has a value
-		default:
-			close(g.Done)
-		}
-	}
+	g.MarkDone()
 
 	// Mark as not running
 	g.IsRunning = false
@@ -675,4 +849,43 @@ func (gm *GoroutineManager) Reset() {
 	defer gm.mu.Unlock()
 	gm.Goroutines = make(map[string]*Goroutine)
 	gm.Anonymous = make([]*Goroutine, 0)
+}
+
+// Repr renders a value as it appears inside a container: strings are quoted
+// so that ["1", 1] and [1, 1] print differently. Everything else uses Inspect.
+func Repr(obj Object) string {
+	if s, ok := obj.(*String); ok {
+		if strings.Contains(s.Value, "'") && !strings.Contains(s.Value, `"`) {
+			return `"` + s.Value + `"`
+		}
+		return "'" + strings.ReplaceAll(strings.ReplaceAll(s.Value, `\`, `\\`), "'", `\'`) + "'"
+	}
+	return obj.Inspect()
+}
+
+const LOCK_OBJ = "Lock"
+
+// Lock is a mutual-exclusion lock for diverge blocks. It is a one-slot
+// channel rather than a sync.Mutex because releasing an unheld sync.Mutex is
+// a fatal, unrecoverable runtime error; here it is an ordinary error.
+type Lock struct {
+	slot chan struct{}
+}
+
+func NewLock() *Lock { return &Lock{slot: make(chan struct{}, 1)} }
+
+func (l *Lock) Type() ObjectType { return LOCK_OBJ }
+func (l *Lock) Inspect() string  { return "<Lock>" }
+
+// Acquire blocks until the lock is free, then takes it.
+func (l *Lock) Acquire() { l.slot <- struct{}{} }
+
+// Release frees the lock. It reports false if the lock was not held.
+func (l *Lock) Release() bool {
+	select {
+	case <-l.slot:
+		return true
+	default:
+		return false
+	}
 }

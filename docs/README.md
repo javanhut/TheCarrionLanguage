@@ -222,14 +222,14 @@ See **[Modules Documentation](Modules.md)** for detailed import and package mana
 ### Quick Start
 
 ```python
-// Hello World in Carrion
+# Hello World in Carrion
 print("Hello, World!")
 
-// Define a function (spell)
+# Define a function (spell)
 spell greet(name):
     return f"Hello, {name}!"
 
-// Create a class (grimoire)
+# Create a class (grimoire)
 grim Crow:
     init(name):
         self.name = name
@@ -237,7 +237,7 @@ grim Crow:
     spell caw():
         print(f"{self.name} says: Caw!")
 
-// Use the class
+# Use the class
 my_crow = Crow("Munin")
 my_crow.caw()
 ```

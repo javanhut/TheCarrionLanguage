@@ -64,8 +64,6 @@ grim Array:
             The element at the index, or None if out of bounds
         ```
         idx = index
-        if type(index) == "INSTANCE":
-            idx = index.value
         
         if idx < 0:
             idx = len(self.elements) + idx
@@ -89,8 +87,6 @@ grim Array:
             None
         ```
         idx = index
-        if type(index) == "INSTANCE":
-            idx = index.value
         
         if idx < 0:
             idx = len(self.elements) + idx
@@ -252,11 +248,6 @@ grim Array:
     spell slice(start, end):
         start_idx = start
         end_idx = end
-        # Handle Integer grimoire objects by extracting their values
-        if type(start) == "INSTANCE":
-            start_idx = start.value
-        if type(end) == "INSTANCE":
-            end_idx = end.value
         
         # Convert negative indices to positive equivalents
         if start_idx < 0:

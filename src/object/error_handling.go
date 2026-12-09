@@ -8,6 +8,9 @@ import (
 
 const (
 	CUSTOM_ERROR_OBJ = "USER DEFINED ERROR"
+	// ERROR_VALUE_OBJ tags a CustomError held as a value (x = Error(...)).
+	// Only raise turns it into an error that propagates.
+	ERROR_VALUE_OBJ = "ERROR_VALUE"
 )
 
 // CustomError represents a user-defined error in the language.
@@ -20,7 +23,7 @@ type CustomError struct {
 }
 
 // Type returns the type of the object (implements the Object interface).
-func (ce *CustomError) Type() ObjectType { return CUSTOM_ERROR_OBJ }
+func (ce *CustomError) Type() ObjectType { return ERROR_VALUE_OBJ }
 
 // Inspect returns a string representation of the error (implements the Object interface).
 func (ce *CustomError) Inspect() string {

@@ -1,0 +1,92 @@
+# attempt/ensnare: classification, subclasses, scope, custom error values.
+grim AppError(ValueError):
+    init(message = "app failed"):
+        super.init(message)
+        self.error_type = "AppError"
+spell classify(f):
+    attempt:
+        f()
+    ensnare (ZeroDivisionError):
+        return "ZeroDivisionError"
+    ensnare (IndexError):
+        return "IndexError"
+    ensnare (NameError):
+        return "NameError"
+    ensnare (ValueError) as e:
+        return "ValueError/" + e.type
+    ensnare (TypeError):
+        return "TypeError"
+    ensnare (AttributeError):
+        return "AttributeError"
+    ensnare (BaseError) as e:
+        return "other/" + e.type
+    return "no error"
+spell div0():
+    return 1 / 0
+spell idx():
+    return [1][3]
+spell name():
+    return nope
+spell conv():
+    return int("abc")
+spell app():
+    raise AppError()
+spell typ():
+    return 1 + "a"
+spell attr():
+    return "abc".nope()
+spell deep():
+    return deep()
+spell ok():
+    return 1
+for f in [div0, idx, name, conv, app, typ, attr, deep, ok]:
+    print(classify(f))
+
+status = "ok"
+attempt:
+    x = 1 / 0
+ensnare as e:
+    status = "handled"
+print("handler assignments persist:", status)
+
+attempt:
+    attempt:
+        x = [1][5]
+    ensnare (ValueError):
+        print("NOT REACHED")
+ensnare (IndexError) as e:
+    print("unmatched error reaches outer attempt:", e.type)
+
+ValidationError = Error("ValidationError", "Input validation failed")
+spell validate(v):
+    if v < 0:
+        raise ValidationError
+    return v
+attempt:
+    validate(-1)
+ensnare (ValidationError) as e:
+    print("custom error value:", e.message)
+
+attempt:
+    raise Error("Anything", "boom")
+ensnare (Error):
+    print("ensnare (Error) catches everything")
+
+attempt:
+    check(1 > 2, "one is not greater than two")
+ensnare (AssertionError) as e:
+    print("check:", e.message)
+check(1 > 0, "passes silently")
+
+attempt:
+    attempt:
+        x = 1 / 0
+    ensnare (Misspelled):
+        print("NOT REACHED")
+ensnare as e:
+    print("unknown class in ensnare:", e.message)
+
+attempt:
+    x = 1
+resolve:
+    print("resolve always runs")

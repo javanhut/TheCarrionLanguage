@@ -15,7 +15,7 @@ time_grim.sleep(0.1)
 print("time_grim.sleep() worked")
 
 # Test date
-date_parts = time_grim.date()
-print("time_grim.date():", date_parts)
+date_parts = time_grim.get_date()
+print("time_grim.get_date():", date_parts)
 
 print("=== Grimoire test complete ===")

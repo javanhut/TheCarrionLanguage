@@ -89,11 +89,10 @@ func LoadMuninStdlib(env *object.Environment) error {
 
 	// Set up the HTTP evaluator callback for handling HTTP requests
 	modules.SetHTTPEvaluator(func(fn *object.Function, args []object.Object) object.Object {
-		// Get the global environment to use for function calls
-		global := getGlobalEnv(env, nil)
-
-		// Create an extended environment with the function's closure + args
-		extended := extendFunctionEnv(fn, args, global, nil)
+		extended := object.NewEnclosedEnvironment(fn.Env)
+		if err := bindArguments(fn, extended, args, nil, false, "http handler", nil, nil); err != nil {
+			return err
+		}
 
 		// Create a call context for the handler
 		ctx := &CallContext{

@@ -67,22 +67,22 @@ var HttpModule = map[string]*object.Builtin{
 			}
 
 			statusKey := &object.String{Value: "status"}
-			result.Pairs[statusKey.HashKey()] = object.HashPair{
+			result.Set(statusKey.HashKey(), object.HashPair{
 				Key:   statusKey,
 				Value: &object.Integer{Value: int64(resp.StatusCode)},
-			}
+			})
 
 			bodyKey := &object.String{Value: "body"}
-			result.Pairs[bodyKey.HashKey()] = object.HashPair{
+			result.Set(bodyKey.HashKey(), object.HashPair{
 				Key:   bodyKey,
 				Value: &object.String{Value: string(body)},
-			}
+			})
 
 			headersKey := &object.String{Value: "headers"}
-			result.Pairs[headersKey.HashKey()] = object.HashPair{
+			result.Set(headersKey.HashKey(), object.HashPair{
 				Key:   headersKey,
 				Value: headersToHash(resp.Header),
-			}
+			})
 
 			return result
 		},
@@ -243,16 +243,16 @@ var HttpModule = map[string]*object.Builtin{
 			}
 
 			statusKey := &object.String{Value: "status"}
-			result.Pairs[statusKey.HashKey()] = object.HashPair{
+			result.Set(statusKey.HashKey(), object.HashPair{
 				Key:   statusKey,
 				Value: &object.Integer{Value: int64(resp.StatusCode)},
-			}
+			})
 
 			headersKey := &object.String{Value: "headers"}
-			result.Pairs[headersKey.HashKey()] = object.HashPair{
+			result.Set(headersKey.HashKey(), object.HashPair{
 				Key:   headersKey,
 				Value: headersToHash(resp.Header),
-			}
+			})
 
 			return result
 		},
@@ -358,7 +358,7 @@ var HttpModule = map[string]*object.Builtin{
 			}
 
 			var queryParts []string
-			for _, pair := range params.Pairs {
+			for _, pair := range params.OrderedPairs() {
 				key := pair.Key.Inspect()
 				value := pair.Value.Inspect()
 				queryParts = append(queryParts, fmt.Sprintf("%s=%s", key, value))
@@ -402,7 +402,7 @@ var HttpModule = map[string]*object.Builtin{
 			headers := make(map[string]string)
 			if len(args) == 3 {
 				if headerHash, ok := args[2].(*object.Hash); ok {
-					for _, pair := range headerHash.Pairs {
+					for _, pair := range headerHash.OrderedPairs() {
 						key := pair.Key.Inspect()
 						value := pair.Value.Inspect()
 						headers[key] = value
@@ -465,7 +465,7 @@ func setHeaders(req *http.Request, headersObj object.Object) object.Object {
 		return &object.Error{Message: "Headers must be a hash"}
 	}
 
-	for _, pair := range headers.Pairs {
+	for _, pair := range headers.OrderedPairs() {
 		key := pair.Key.Inspect()
 		value := pair.Value.Inspect()
 		req.Header.Set(key, value)
@@ -482,10 +482,10 @@ func headersToHash(headers http.Header) *object.Hash {
 	for key, values := range headers {
 		keyObj := &object.String{Value: key}
 		valueObj := &object.String{Value: strings.Join(values, ", ")}
-		result.Pairs[keyObj.HashKey()] = object.HashPair{
+		result.Set(keyObj.HashKey(), object.HashPair{
 			Key:   keyObj,
 			Value: valueObj,
-		}
+		})
 	}
 
 	return result
@@ -502,22 +502,22 @@ func buildResponse(resp *http.Response) object.Object {
 	}
 
 	statusKey := &object.String{Value: "status"}
-	result.Pairs[statusKey.HashKey()] = object.HashPair{
+	result.Set(statusKey.HashKey(), object.HashPair{
 		Key:   statusKey,
 		Value: &object.Integer{Value: int64(resp.StatusCode)},
-	}
+	})
 
 	bodyKey := &object.String{Value: "body"}
-	result.Pairs[bodyKey.HashKey()] = object.HashPair{
+	result.Set(bodyKey.HashKey(), object.HashPair{
 		Key:   bodyKey,
 		Value: &object.String{Value: string(body)},
-	}
+	})
 
 	headersKey := &object.String{Value: "headers"}
-	result.Pairs[headersKey.HashKey()] = object.HashPair{
+	result.Set(headersKey.HashKey(), object.HashPair{
 		Key:   headersKey,
 		Value: headersToHash(resp.Header),
-	}
+	})
 
 	return result
 }
@@ -555,7 +555,7 @@ func getHashValue(hash *object.Hash, key string) (object.Object, error) {
 func jsonToObject(data any) object.Object {
 	switch v := data.(type) {
 	case nil:
-		return &object.None{}
+		return object.NONE
 	case bool:
 		if v {
 			return &object.Boolean{Value: true}
@@ -580,10 +580,10 @@ func jsonToObject(data any) object.Object {
 		}
 		for key, value := range v {
 			keyObj := &object.String{Value: key}
-			result.Pairs[keyObj.HashKey()] = object.HashPair{
+			result.Set(keyObj.HashKey(), object.HashPair{
 				Key:   keyObj,
 				Value: jsonToObject(value),
-			}
+			})
 		}
 		return result
 	default:
@@ -611,7 +611,7 @@ func objectToInterface(obj object.Object) any {
 		return result
 	case *object.Hash:
 		result := make(map[string]any)
-		for _, pair := range o.Pairs {
+		for _, pair := range o.OrderedPairs() {
 			key := pair.Key.Inspect()
 			result[key] = objectToInterface(pair.Value)
 		}
@@ -666,19 +666,19 @@ func parseHTTPRequest(requestData string) object.Object {
 	result := &object.Hash{Pairs: make(map[object.HashKey]object.HashPair)}
 
 	methodKey := &object.String{Value: "method"}
-	result.Pairs[methodKey.HashKey()] = object.HashPair{Key: methodKey, Value: &object.String{Value: method}}
+	result.Set(methodKey.HashKey(), object.HashPair{Key: methodKey, Value: &object.String{Value: method}})
 
 	pathKey := &object.String{Value: "path"}
-	result.Pairs[pathKey.HashKey()] = object.HashPair{Key: pathKey, Value: &object.String{Value: path}}
+	result.Set(pathKey.HashKey(), object.HashPair{Key: pathKey, Value: &object.String{Value: path}})
 
 	versionKey := &object.String{Value: "version"}
-	result.Pairs[versionKey.HashKey()] = object.HashPair{Key: versionKey, Value: &object.String{Value: version}}
+	result.Set(versionKey.HashKey(), object.HashPair{Key: versionKey, Value: &object.String{Value: version}})
 
 	headersKey := &object.String{Value: "headers"}
-	result.Pairs[headersKey.HashKey()] = object.HashPair{Key: headersKey, Value: &object.Hash{Pairs: headers}}
+	result.Set(headersKey.HashKey(), object.HashPair{Key: headersKey, Value: &object.Hash{Pairs: headers}})
 
 	bodyKey := &object.String{Value: "body"}
-	result.Pairs[bodyKey.HashKey()] = object.HashPair{Key: bodyKey, Value: &object.String{Value: body}}
+	result.Set(bodyKey.HashKey(), object.HashPair{Key: bodyKey, Value: &object.String{Value: body}})
 
 	return result
 }
@@ -689,33 +689,33 @@ func buildHTTPResponse(statusCode int, body string, headers map[string]string) o
 
 	// Add status code
 	statusKey := &object.String{Value: "status"}
-	response.Pairs[statusKey.HashKey()] = object.HashPair{
+	response.Set(statusKey.HashKey(), object.HashPair{
 		Key:   statusKey,
 		Value: &object.Integer{Value: int64(statusCode)},
-	}
+	})
 
 	// Add body
 	bodyKey := &object.String{Value: "body"}
-	response.Pairs[bodyKey.HashKey()] = object.HashPair{
+	response.Set(bodyKey.HashKey(), object.HashPair{
 		Key:   bodyKey,
 		Value: &object.String{Value: body},
-	}
+	})
 
 	// Add headers
 	if len(headers) > 0 {
 		headersHash := &object.Hash{Pairs: make(map[object.HashKey]object.HashPair)}
 		for key, value := range headers {
 			keyObj := &object.String{Value: key}
-			headersHash.Pairs[keyObj.HashKey()] = object.HashPair{
+			headersHash.Set(keyObj.HashKey(), object.HashPair{
 				Key:   keyObj,
 				Value: &object.String{Value: value},
-			}
+			})
 		}
 		headersKey := &object.String{Value: "headers"}
-		response.Pairs[headersKey.HashKey()] = object.HashPair{
+		response.Set(headersKey.HashKey(), object.HashPair{
 			Key:   headersKey,
 			Value: headersHash,
-		}
+		})
 	}
 
 	return response

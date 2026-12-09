@@ -1,0 +1,40 @@
+counter = 0
+diverge a:
+    for i in range(200):
+        counter += 1
+attempt:
+    converge
+ensnare (NameError) as e:
+    print("diverge errors surface at converge:", e.type)
+
+shared = 0
+diverge b:
+    global shared
+    for i in range(2000):
+        shared += 1
+diverge c:
+    global shared
+    for i in range(2000):
+        shared += 1
+converge
+print("concurrent globals do not crash:", shared > 0)
+
+total = 0
+lock = Lock()
+diverge d:
+    global total
+    for i in range(1000):
+        autoclose lock:
+            total += 1
+diverge e:
+    global total
+    for i in range(1000):
+        lock.acquire()
+        total += 1
+        lock.release()
+converge
+print("locked increments:", total)
+attempt:
+    lock.release()
+ensnare as e:
+    print(e.message)

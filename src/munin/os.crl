@@ -108,6 +108,12 @@ grim os:
         ```
         return osListDir(path)
     
+    spell listdir(path="."):
+        ```
+        List the contents of a directory (same as list_dir).
+        ```
+        return osListDir(path)
+
     spell remove(path):
         ```
         Remove a file or directory.
@@ -196,3 +202,6 @@ grim os:
         str: Returns file, dir, or other 
       ```
       return isFileOrDir(path_str)
+
+# The documentation spells the grimoire OS; both names refer to it.
+OS = os

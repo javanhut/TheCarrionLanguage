@@ -172,3 +172,43 @@ grim AttributeError(BaseError):
     init(message="Attribute error", details={}):
         super.init(message, details)
         self.error_type = "AttributeError"
+
+"""
+Raised when dividing or taking a modulo by zero.
+"""
+grim ZeroDivisionError(BaseError):
+    init(message="Division by zero", details={}):
+        super.init(message, details)
+        self.error_type = "ZeroDivisionError"
+
+"""
+Raised when a variable name is not defined.
+"""
+grim NameError(BaseError):
+    init(message="Name not defined", details={}):
+        super.init(message, details)
+        self.error_type = "NameError"
+
+"""
+Raised when calls nest deeper than the interpreter allows.
+"""
+grim RecursionError(BaseError):
+    init(message="Maximum recursion depth exceeded", details={}):
+        super.init(message, details)
+        self.error_type = "RecursionError"
+
+"""
+Raised when an integer result does not fit in 64 bits.
+"""
+grim OverflowError(BaseError):
+    init(message="Integer overflow", details={}):
+        super.init(message, details)
+        self.error_type = "OverflowError"
+
+"""
+Raised when a check() assertion fails.
+"""
+grim AssertionError(BaseError):
+    init(message="Assertion failed", details={}):
+        super.init(message, details)
+        self.error_type = "AssertionError"

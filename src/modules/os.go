@@ -153,7 +153,7 @@ var OSBuiltins = map[string]*object.Builtin{
 			if capture {
 				return &object.String{Value: string(outputBytes)}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -185,7 +185,7 @@ var OSBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to set env var: " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -215,7 +215,7 @@ var OSBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to chdir to '" + dirPath + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -235,7 +235,7 @@ var OSBuiltins = map[string]*object.Builtin{
 				return &object.Error{Message: "osSleep argument must be INTEGER or FLOAT, got " + string(args[0].Type())}
 			}
 
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -280,7 +280,7 @@ var OSBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to remove '" + pathStr + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 
@@ -305,7 +305,7 @@ var OSBuiltins = map[string]*object.Builtin{
 			if err != nil {
 				return &object.Error{Message: "failed to create directory '" + pathStr + "': " + err.Error()}
 			}
-			return &object.None{}
+			return object.NONE
 		},
 	},
 

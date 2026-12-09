@@ -83,17 +83,17 @@ Carrion source files use the `.crl` extension.
 
 ### Basic Program Structure
 ```python
-// Import statements
+# Import statements
 import "math"
 
-// Variable declarations
+# Variable declarations
 name = "World"
 
-// Function definitions
+# Function definitions
 spell greet(name):
     return f"Hello, {name}!"
 
-// Main program logic
+# Main program logic
 message = greet(name)
 print(message)
 ```

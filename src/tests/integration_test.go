@@ -49,11 +49,7 @@ func TestExampleFiles(t *testing.T) {
 
 	// Files that are expected to fail (contain invalid syntax or test error conditions)
 	expectedFailures := map[string]bool{
-		"test_cannot_declare_priv.crl": true, // Tests access control errors
-		"test_custom_error.crl":        true, // Tests error raising
-		"test_throw_error.crl":         true, // Tests error throwing
-		"test_raise.crl":               true, // Tests error raising
-		"failing_with_call.crl":        true, // Intentionally fails assertion
+		"failing_with_call.crl": true, // Intentionally fails assertion
 	}
 
 	// Files to skip (interactive, require external resources, have syntax issues)
@@ -62,8 +58,6 @@ func TestExampleFiles(t *testing.T) {
 		"http_rest_api_demo.crl":   true, // Starts HTTP server
 		"quick_webserver_demo.crl": true, // Starts HTTP server
 		"webserver_demo.crl":       true, // Starts HTTP server
-		"simple_check_test.crl":    true, // Has syntax errors (check function)
-		"test_return.crl":          true, // Has syntax errors (check function)
 	}
 
 	passed := 0
@@ -75,9 +69,8 @@ func TestExampleFiles(t *testing.T) {
 
 		t.Run(filename, func(t *testing.T) {
 			if skipFiles[filename] {
+				skipped++ // before Skipf: it stops the subtest immediately
 				t.Skipf("Skipping %s - starts server or requires external resources", filename)
-				skipped++
-				return
 			}
 
 			// Run the Carrion interpreter on the file

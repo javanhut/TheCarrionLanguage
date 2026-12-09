@@ -4,7 +4,9 @@ package utils
 import (
 	"bufio"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/javanhut/TheCarrionLanguage/src/object"
@@ -88,8 +90,11 @@ func PrintError(err *object.ErrorWithTrace) {
 	// Print custom error details with better formatting
 	if err.Type() == object.CUSTOM_ERROR_OBJ && len(err.CustomDetails) > 0 {
 		fmt.Printf("\n%sAdditional Information:%s\n", Bold, Reset)
-		for key, value := range err.CustomDetails {
-			fmt.Printf("  • %s%s:%s %s\n", Bold, key, Reset, value.Inspect())
+		for _, key := range slices.Sorted(maps.Keys(err.CustomDetails)) {
+			if key == "message" {
+				continue // already shown as the error message
+			}
+			fmt.Printf("  • %s%s:%s %s\n", Bold, key, Reset, err.CustomDetails[key].Inspect())
 		}
 	}
 

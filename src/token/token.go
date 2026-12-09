@@ -39,6 +39,9 @@ const (
 	DECREMENT       TokenType = "-="
 	MULTASSGN       TokenType = "*="
 	DIVASSGN        TokenType = "/="
+	INTDIVASSGN     TokenType = "//="
+	MODASSGN        TokenType = "%="
+	POWASSGN        TokenType = "**="
 	PLUS_INCREMENT  TokenType = "++"
 	MINUS_DECREMENT TokenType = "--"
 	EQ              TokenType = "=="
@@ -114,6 +117,7 @@ const (
 	NOT_IN      TokenType = "NOT_IN"
 	MAIN        TokenType = "MAIN"
 	GLOBAL      TokenType = "GLOBAL"
+	NONLOCAL    TokenType = "NONLOCAL"
 	AUTOCLOSE   TokenType = "AUTOCLOSE"
 	DIVERGE     TokenType = "DIVERGE"
 	CONVERGE    TokenType = "CONVERGE"
@@ -155,6 +159,7 @@ var keywords = map[string]TokenType{
 	"not in":      NOT_IN,
 	"main":        MAIN,
 	"global":      GLOBAL,
+	"nonlocal":    NONLOCAL,
 	"autoclose":   AUTOCLOSE,
 	"diverge":     DIVERGE,
 	"converge":    CONVERGE,

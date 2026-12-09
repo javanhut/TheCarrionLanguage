@@ -39,35 +39,35 @@ Carrion provides multiple import patterns designed for ease of use and flexibili
 
 #### Grimoire-Based Imports (New)
 ```python
-import "GrimoireName"                // Search for grimoire by name in available modules
-import "GrimoireName" as MyGrimoire  // Import grimoire with alias
+import "GrimoireName"                # Search for grimoire by name in available modules
+import "GrimoireName" as MyGrimoire  # Import grimoire with alias
 ```
 
 #### Local File Imports
 ```python
-import "filename"                 // Current directory: ./filename.crl (imports all definitions)
-import "mymodule.ClassName"       // Selective import: ./mymodule.crl -> ClassName grimoire
-import "mymodule.spell_name"      // Selective import: ./mymodule.crl -> spell_name function
-import "mymodule.spell_name" as fn // Selective import with alias
+import "filename"                 # Current directory: ./filename.crl (imports all definitions)
+import "mymodule.ClassName"       # Selective import: ./mymodule.crl -> ClassName grimoire
+import "mymodule.spell_name"      # Selective import: ./mymodule.crl -> spell_name function
+import "mymodule.spell_name" as fn # Selective import with alias
 ```
 
 #### Simplified Package Imports
 ```python
-import "package/module"                // Auto-resolves to: carrion_modules/package/[version]/src/module.crl (all definitions)
-import "package/module.ClassName"      // Selective grimoire import from package module
-import "package/module.function_name"  // Selective spell import from package module
+import "package/module"                # Auto-resolves to: carrion_modules/package/[version]/src/module.crl (all definitions)
+import "package/module.ClassName"      # Selective grimoire import from package module
+import "package/module.function_name"  # Selective spell import from package module
 ```
 
 #### Relative Path Imports
 ```python
-import "./filename"            // Explicit current directory
-import "../parent/module"      // Relative parent directory
-import "../../utils/helper"    // Multi-level relative paths
+import "./filename"            # Explicit current directory
+import "../parent/module"      # Relative parent directory
+import "../../utils/helper"    # Multi-level relative paths
 ```
 
 #### Legacy Full Path Imports (Backward Compatible)
 ```python
-import "carrion_modules/package/1.0.0/src/module"  // Full explicit path
+import "carrion_modules/package/1.0.0/src/module"  # Full explicit path
 ```
 
 ## Grimoire-Based Import System
@@ -109,11 +109,11 @@ grim SimpleLogger:
 
 **File: `main.crl`**
 ```python
-// Import grimoires directly by name
+# Import grimoires directly by name
 import "Calculator"
 import "SimpleLogger" as Log
 
-// Use imported grimoires
+# Use imported grimoires
 calc = Calculator()
 result = calc.add(5, 3)
 print(f"Result: {result}")
@@ -145,12 +145,12 @@ grim HelloWorld:
 
 **File: `main.crl`**
 ```python
-// Import grimoire from bifrost package (if package is installed)
+# Import grimoire from bifrost package (if package is installed)
 import "HelloWorld" as Hello
 
-// Use the imported grimoire
+# Use the imported grimoire
 greeter = Hello("World")
-print(greeter.greet())  // Output: Hello, World!
+print(greeter.greet())  # Output: Hello, World!
 ```
 
 #### Using Built-in JSON Functions
@@ -159,25 +159,25 @@ Carrion provides built-in JSON functionality through HTTP module functions:
 
 **File: `main.crl`**
 ```python
-// Use built-in JSON functions (no import needed)
+# Use built-in JSON functions (no import needed)
 json_string = '{"name": "example", "version": 1.0}'
 parsed_data = httpParseJSON(json_string)
 print(f"Name: {parsed_data['name']}")
 
-// Convert back to JSON
+# Convert back to JSON
 data = {"status": "success", "count": 42}
 json_output = httpStringifyJSON(data)
-print(json_output)  // Output: {"status":"success","count":42}
+print(json_output)  # Output: {"status":"success","count":42}
 ```
 
 **Using ApiRequest Grimoire for JSON APIs:**
 ```python
 import "api_request"
 
-// Create API client
+# Create API client
 api = ApiRequest("https://api.example.com")
 
-// Make JSON requests
+# Make JSON requests
 response = api.get_json("/users")
 user_data = api.post_json("/users", {"name": "John", "age": 30})
 ```
@@ -197,13 +197,13 @@ When importing a grimoire by name, Carrion searches in this order:
 #### Mixed Import Strategies
 
 ```python
-// Mix grimoire imports with traditional imports
-import "Calculator"              // Grimoire import
-import "utils/helper"            // Package import  
-import "./config"                // Relative import
-import "debug"                   // Debug module with basic logging
+# Mix grimoire imports with traditional imports
+import "Calculator"              # Grimoire import
+import "utils/helper"            # Package import  
+import "./config"                # Relative import
+import "debug"                   # Debug module with basic logging
 
-// Use all imported functionality
+# Use all imported functionality
 calc = Calculator()
 helper = HelperClass()
 config = load_config()
@@ -217,17 +217,17 @@ debug.log("INFO", f"Calculated: {result}")
 #### Conditional Grimoire Imports
 
 ```python
-// Import different modules based on conditions
+# Import different modules based on conditions
 debug_mode = True
 
 if debug_mode:
     import "debug"
     logger = Debug()
 else:
-    // Use simple print for production
+    # Use simple print for production
     logger = None
 
-// Log based on mode
+# Log based on mode
 if logger:
     logger.log("INFO", "Starting application")
 else:
@@ -237,13 +237,13 @@ else:
 #### Fallback Grimoire Imports
 
 ```python
-// Try to import preferred module, fallback to basic one
+# Try to import preferred module, fallback to basic one
 spell get_logger():
     attempt:
         import "debug"
         return Debug()
     ensnare:
-        // Fallback to simple logging
+        # Fallback to simple logging
         return None
 
 logger = get_logger()
@@ -275,34 +275,34 @@ my_project/
 ### All Import Pattern Examples
 
 ```python
-// 1. Grimoire-based imports (NEW - search by class name)
-import "Helper"                   // → Search for Helper grimoire in all locations
-import "HelloWorld" as Hello      // → Search for HelloWorld grimoire with alias
-import "debug"                    // → Import debug module for basic logging
+# 1. Grimoire-based imports (NEW - search by class name)
+import "Helper"                   # → Search for Helper grimoire in all locations
+import "HelloWorld" as Hello      # → Search for HelloWorld grimoire with alias
+import "debug"                    # → Import debug module for basic logging
 
-// 2. Local file imports (current directory)
-import "utils"                    // → ./utils.crl (imports all top-level definitions)
-import "utils.Helper"             // → ./utils.crl (import Helper grimoire only)
-import "utils.format_text"        // → ./utils.crl (import format_text spell only)
-import "utils.format_text" as fmt // → ./utils.crl (import spell with alias)
+# 2. Local file imports (current directory)
+import "utils"                    # → ./utils.crl (imports all top-level definitions)
+import "utils.Helper"             # → ./utils.crl (import Helper grimoire only)
+import "utils.format_text"        # → ./utils.crl (import format_text spell only)
+import "utils.format_text" as fmt # → ./utils.crl (import spell with alias)
 
-// 3. Simplified package imports (auto-resolves versions)
-import "hello-world/main"              // → carrion_modules/hello-world/0.1.0/src/main.crl (all definitions)
-import "hello-world/main.HelloWorld"   // → carrion_modules/hello-world/0.1.0/src/main.crl (HelloWorld grimoire)
-import "hello-world/main.greet"        // → carrion_modules/hello-world/0.1.0/src/main.crl (greet spell)
+# 3. Simplified package imports (auto-resolves versions)
+import "hello-world/main"              # → carrion_modules/hello-world/0.1.0/src/main.crl (all definitions)
+import "hello-world/main.HelloWorld"   # → carrion_modules/hello-world/0.1.0/src/main.crl (HelloWorld grimoire)
+import "hello-world/main.greet"        # → carrion_modules/hello-world/0.1.0/src/main.crl (greet spell)
 
-// 4. Relative path imports
-import "./utils"                  // → ./utils.crl (explicit current)
-import "./models/user"            // → ./models/user.crl
-import "../shared/common"         // → ../shared/common.crl
-import "../shared/common.Logger"  // → ../shared/common.crl (Logger grimoire)
+# 4. Relative path imports
+import "./utils"                  # → ./utils.crl (explicit current)
+import "./models/user"            # → ./models/user.crl
+import "../shared/common"         # → ../shared/common.crl
+import "../shared/common.Logger"  # → ../shared/common.crl (Logger grimoire)
 
-// 5. With aliases for convenience
+# 5. With aliases for convenience
 import "hello-world/main.HelloWorld" as Hello
 import "../shared/common.SimpleLogger" as Log
 import "utils.Helper" as MyHelper
 
-// 6. Legacy full paths (still supported)
+# 6. Legacy full paths (still supported)
 import "carrion_modules/hello-world/0.1.0/src/main.HelloWorld" as Hello
 ```
 
@@ -327,22 +327,22 @@ grim StringUtils:
 
 **File: `main.crl`**
 ```python
-// Smart imports in action - mixing grimoire and path imports
-import "Helper" as MyHelper                     // NEW: Grimoire-based import
-import "HelloWorld" as Hello                    // NEW: Grimoire-based import
-import "../shared/common.SimpleLogger" as Log         // Relative selective import
+# Smart imports in action - mixing grimoire and path imports
+import "Helper" as MyHelper                     # NEW: Grimoire-based import
+import "HelloWorld" as Hello                    # NEW: Grimoire-based import
+import "../shared/common.SimpleLogger" as Log         # Relative selective import
 
 main:
-    // Use imported grimoires directly
+    # Use imported grimoires directly
     helper = MyHelper()
     result = helper.format_text("Hello World")
-    print(result)  // → "Formatted: Hello World"
+    print(result)  # → "Formatted: Hello World"
     
-    // Use package grimoire (found automatically)
+    # Use package grimoire (found automatically)
     greeting = Hello()
     greeting.print_greeting()
     
-    // Use relative import
+    # Use relative import
     logger = Log()
     logger.info("Application started")
 ```
@@ -386,13 +386,13 @@ Creates a **namespace** containing all module contents:
 Carrion intelligently caches imported modules:
 
 ```python
-// First import: file is parsed and evaluated
+# First import: file is parsed and evaluated
 import "utilities.Logger"
 
-// Second import: reuses cached environment (no re-parsing)
+# Second import: reuses cached environment (no re-parsing)
 import "utilities.format_date"
 
-// Third import: still uses cache
+# Third import: still uses cache
 import "utilities.Cache"
 ```
 
@@ -408,7 +408,7 @@ import "utilities.Cache"
 
 **File: `math_utils.crl`**
 ```python
-// Mathematical utility functions
+# Mathematical utility functions
 spell add(a, b):
     return a + b
 
@@ -441,19 +441,19 @@ grim Calculator:
 ```python
 import "math_utils"
 
-// Use imported functions
+# Use imported functions
 result1 = add(5, 3)
 result2 = multiply(4, 7)
 fact = factorial(5)
 
-print(f"5 + 3 = {result1}")      // → "5 + 3 = 8"
-print(f"4 * 7 = {result2}")      // → "4 * 7 = 28"
-print(f"5! = {fact}")            // → "5! = 120"
+print(f"5 + 3 = {result1}")      # → "5 + 3 = 8"
+print(f"4 * 7 = {result2}")      # → "4 * 7 = 28"
+print(f"5! = {fact}")            # → "5! = 120"
 
-// Use imported grimoire
+# Use imported grimoire
 calc = Calculator()
 sum_result = calc.calculate("add", 10, 15)
-print(f"Calculator result: {sum_result}")  // → "Calculator result: 25"
+print(f"Calculator result: {sum_result}")  # → "Calculator result: 25"
 ```
 
 ## Selective Imports
@@ -487,20 +487,20 @@ grim Calculator:
 
 **File: `main.crl`**
 ```python
-// Import specific spells
+# Import specific spells
 import "math_helpers.add"
 import "math_helpers.multiply" as mult
 
-// Use imported spells
-sum = add(10, 5)              // Works - add was imported
-product = mult(4, 7)          // Works - multiply imported with alias
+# Use imported spells
+sum = add(10, 5)              # Works - add was imported
+product = mult(4, 7)          # Works - multiply imported with alias
 
-print(f"Sum: {sum}")          // Output: Sum: 15
-print(f"Product: {product}")  // Output: Product: 28
+print(f"Sum: {sum}")          # Output: Sum: 15
+print(f"Product: {product}")  # Output: Product: 28
 
-// These would cause errors:
-// result = subtract(10, 5)   // Error: subtract not imported
-// calc = Calculator()         // Error: Calculator not imported
+# These would cause errors:
+# result = subtract(10, 5)   # Error: subtract not imported
+# calc = Calculator()         # Error: Calculator not imported
 ```
 
 ### Importing Specific Grimoires
@@ -544,14 +544,14 @@ grim Queue:
 **File: `main.crl`**
 ```python
 import "data_structures.Stack"
-// Only Stack is imported, Queue is not available
+# Only Stack is imported, Queue is not available
 
 stack = Stack()
 stack.push(1)
 stack.push(2)
-print(stack.pop())  // → 2
+print(stack.pop())  # → 2
 
-// queue = Queue()  // ✗ Error: Queue not imported
+# queue = Queue()  # ✗ Error: Queue not imported
 ```
 
 ### Import with Aliases
@@ -559,29 +559,29 @@ print(stack.pop())  // → 2
 Aliases work for modules, grimoires, and spells:
 
 ```python
-// Module aliases
+# Module aliases
 import "very_long_module_name" as short_name
 
-// Grimoire aliases
+# Grimoire aliases
 import "data_structures.Stack" as MyStack
 
-// Spell aliases
+# Spell aliases
 import "string_utils.capitalize" as cap
 import "math_helpers.calculate_average" as avg
 ```
 
 **Example:**
 ```python
-// Import entire module with alias (namespace)
+# Import entire module with alias (namespace)
 import "mathematical_operations" as math_ops
 
-// Import specific grimoire with alias
+# Import specific grimoire with alias
 import "string_utilities.StringProcessor" as StrProc
 
-// Import specific spell with alias
+# Import specific spell with alias
 import "formatters.format_currency" as fmt_money
 
-// Use aliases
+# Use aliases
 result = math_ops.complex_calculation(10, 20)
 processor = StrProc("Hello World")
 formatted = processor.format_title()
@@ -614,19 +614,19 @@ grim Cache:
 
 **File: `main.crl`**
 ```python
-// Import specific spells
+# Import specific spells
 import "utilities.format_date"
 import "utilities.validate_email" as check_email
 
-// Import specific grimoires
+# Import specific grimoires
 import "utilities.Logger"
 import "utilities.Cache"
 
-// Use imported spells
+# Use imported spells
 formatted = format_date("2024-01-15")
 is_valid = check_email("user@example.com")
 
-// Use imported grimoires
+# Use imported grimoires
 logger = Logger("MyApp")
 cache = Cache()
 
@@ -688,16 +688,16 @@ Once installed, packages can be imported using simplified syntax:
 
 ```python
 # Simplified package imports (auto-resolves to latest version)
-import "my-package/core"                    // Auto-resolves to src/core.crl
-import "my-package/core.MyClass" as MyUtil // Selective import with alias
+import "my-package/core"                    # Auto-resolves to src/core.crl
+import "my-package/core.MyClass" as MyUtil # Selective import with alias
 
 # Use imported functionality
-util = MyUtil()  // Direct use with alias
+util = MyUtil()  # Direct use with alias
 result = util.process_data("example")
 
 # Or import entire modules
 import "my-package/core"
-my_class = MyClass()  // Use original class name
+my_class = MyClass()  # Use original class name
 
 # Built-in HTTP functionality (no package needed)
 response = httpGet("https://api.example.com/data")
@@ -761,9 +761,9 @@ logger = Log()          # Use relative import
 
 **File: `string_utils.crl`**
 ```python
-// String manipulation utilities
+# String manipulation utilities
 spell reverse_string(text):
-    return text[::-1]  // Assuming string slicing is supported
+    return text[::-1]  # Assuming string slicing is supported
 
 spell capitalize_words(text):
     words = text.split(" ")
@@ -794,17 +794,17 @@ grim TextAnalyzer:
 
 **File: `constants.crl`**
 ```python
-// Application constants
+# Application constants
 PI = 3.14159265359
 E = 2.71828182846
 GOLDEN_RATIO = 1.61803398875
 
-// Configuration constants
+# Configuration constants
 MAX_RETRY_ATTEMPTS = 3
 DEFAULT_TIMEOUT = 30
 API_VERSION = "v1.2.0"
 
-// Color constants
+# Color constants
 COLOR_RED = "#FF0000"
 COLOR_GREEN = "#00FF00"
 COLOR_BLUE = "#0000FF"
@@ -815,8 +815,8 @@ grim Colors:
     BLUE = "#0000FF"
     
     spell hex_to_rgb(hex_color):
-        // Convert hex to RGB implementation
-        return (255, 0, 0)  // Placeholder
+        # Convert hex to RGB implementation
+        return (255, 0, 0)  # Placeholder
 ```
 
 ### Configuration Module
@@ -839,19 +839,19 @@ grim Config:
         self.settings[key] = value
     
     spell load_from_file(filename):
-        // Load configuration from file
+        # Load configuration from file
         if File.exists(filename):
             content = File.read(filename)
-            // Parse and update settings
+            # Parse and update settings
             print(f"Loaded config from {filename}")
     
     spell save_to_file(filename):
-        // Save configuration to file
-        content = str(self.settings)  // Simplified serialization
+        # Save configuration to file
+        content = str(self.settings)  # Simplified serialization
         File.write(filename, content)
         print(f"Saved config to {filename}")
 
-// Global configuration instance
+# Global configuration instance
 app_config = Config()
 ```
 
@@ -859,7 +859,7 @@ app_config = Config()
 
 ### Conditional Imports
 ```python
-// Import based on conditions
+# Import based on conditions
 debug_mode = True
 
 if debug_mode:
@@ -872,7 +872,7 @@ else:
 
 ### Dynamic Module Loading
 ```python
-// Import modules based on runtime decisions
+# Import modules based on runtime decisions
 spell load_database_driver(database_type):
     match database_type:
         case "mysql":
@@ -887,17 +887,17 @@ spell load_database_driver(database_type):
         _:
             raise Error("Database", f"Unsupported database type: {database_type}")
 
-// Usage
+# Usage
 db_type = input("Enter database type: ")
 driver = load_database_driver(db_type)
 ```
 
 ### Module Initialization
 ```python
-// Module with initialization code
-// File: `debug.crl` (actual Carrion debug module)
+# Module with initialization code
+# File: `debug.crl` (actual Carrion debug module)
 
-// Module-level initialization
+# Module-level initialization
 print("Debug module loaded")
 
 grim Debug:
@@ -918,7 +918,7 @@ grim Debug:
     spell error(message):
         self.log("ERROR", message)
 
-// This runs when module is imported
+# This runs when module is imported
 print("Debug module initialized")
 ```
 
@@ -952,14 +952,14 @@ project/
 
 **File: `main.crl`**
 ```python
-// Main application entry point
+# Main application entry point
 import "config"
 import "services.user_service"
 import "services.auth_service"
 import "utils.string_utils"
 import "debug"
 
-// Initialize application
+# Initialize application
 app_config.load_from_file("app.config")
 auth = AuthService()
 user_service = UserService()
@@ -977,13 +977,13 @@ spell main():
         print(f"Welcome, {formatted_name}!")
         debug_logger.info(f"User {username} logged in successfully")
         
-        // Application logic continues...
+        # Application logic continues...
     else:
         print("Authentication failed")
         debug_logger.error(f"Failed login attempt for {username}")
 
-// Run application
-if __name__ == "__main__":  // Assuming this pattern is supported
+# Run application
+if __name__ == "__main__":  # Assuming this pattern is supported
     main()
 ```
 
@@ -999,7 +999,7 @@ spell safe_import(module_name):
         print(f"Failed to import {module_name}")
         return False
 
-// Graceful fallback for optional features
+# Graceful fallback for optional features
 if safe_import("advanced_graphics"):
     use_advanced_graphics = True
     print("Advanced graphics enabled")
@@ -1010,7 +1010,7 @@ else:
 
 ### Version Compatibility
 ```python
-// Check for required functionality
+# Check for required functionality
 import "utils.version_checker"
 
 spell check_dependencies():
@@ -1033,7 +1033,7 @@ if not check_dependencies():
 
 ### Self-Documenting Modules
 ```python
-// File: `documented_module.crl`
+# File: `documented_module.crl`
 """
 Math Utilities Module
 
@@ -1110,7 +1110,7 @@ Carrion includes a powerful sockets module that simplifies network programming b
 
 #### Basic Socket Creation
 ```python
-// Create different types of sockets
+# Create different types of sockets
 tcp_socket = new_socket("tcp", "tcp", "localhost:8080", 30)
 udp_socket = new_socket("udp", "udp", "localhost:9090", 30)
 web_socket = new_socket("web", "http", "localhost:8000", 60)
@@ -1119,13 +1119,13 @@ unix_socket = new_socket("unix", "unix", "/tmp/my.sock", 30)
 
 #### Simplified Socket Creation
 ```python
-// Using defaults - creates TCP socket on localhost:8080 with 30s timeout
+# Using defaults - creates TCP socket on localhost:8080 with 30s timeout
 socket_id = new_socket("tcp")
 
-// With custom address
+# With custom address
 socket_id = new_socket("tcp", "tcp", "192.168.1.100:9000")
 
-// With custom timeout (in seconds)
+# With custom timeout (in seconds)
 socket_id = new_socket("tcp", "tcp", "localhost:8080", 60)
 ```
 
@@ -1133,29 +1133,29 @@ socket_id = new_socket("tcp", "tcp", "localhost:8080", 60)
 
 #### TCP Client
 ```python
-// Connect to a TCP server
+# Connect to a TCP server
 client_id = client("tcp", "localhost:8080", 30)
 
-// Send data
+# Send data
 bytes_sent = socket_send(client_id, "Hello Server!")
 
-// Receive data
+# Receive data
 response = socket_receive(client_id, 1024)
 print(f"Server response: {response}")
 
-// Close connection
+# Close connection
 socket_close(client_id)
 ```
 
 #### UDP Client
 ```python
-// Connect to UDP endpoint
+# Connect to UDP endpoint
 udp_client = client("udp", "localhost:9090", 30)
 
-// Send UDP datagram
+# Send UDP datagram
 socket_send(udp_client, "UDP message")
 
-// Receive response
+# Receive response
 response = socket_receive(udp_client, 1024)
 print(f"UDP response: {response}")
 
@@ -1164,7 +1164,7 @@ socket_close(udp_client)
 
 #### Unix Domain Socket Client
 ```python
-// Connect to Unix socket
+# Connect to Unix socket
 unix_client = client("unix", "/tmp/server.sock", 30)
 socket_send(unix_client, "Unix socket message")
 response = socket_receive(unix_client)
@@ -1175,17 +1175,17 @@ socket_close(unix_client)
 
 #### TCP Server
 ```python
-// Start TCP server
+# Start TCP server
 server_id = server("tcp", "localhost:8080", 30)
 
-// Listen for connections
+# Listen for connections
 listener_id = socket_listen(server_id)
 
-// Accept client connections
+# Accept client connections
 while True:
     client_conn = socket_accept(listener_id)
     
-    // Handle client
+    # Handle client
     message = socket_receive(client_conn, 1024)
     print(f"Client says: {message}")
     
@@ -1195,10 +1195,10 @@ while True:
 
 #### UDP Server
 ```python
-// Start UDP server
+# Start UDP server
 udp_server = server("udp", "localhost:9090", 30)
 
-// Receive and respond to datagrams
+# Receive and respond to datagrams
 while True:
     data = socket_receive(udp_server, 1024)
     print(f"Received UDP: {data}")
@@ -1208,20 +1208,20 @@ while True:
 
 #### Web/HTTP Server
 ```python
-// Start HTTP server
+# Start HTTP server
 web_server = server("web", "localhost:8000", 60)
 
-// The HTTP server runs in the background
-// Routes and handlers would be configured separately
+# The HTTP server runs in the background
+# Routes and handlers would be configured separately
 print("HTTP server started on localhost:8000")
 
-// Server continues running until closed
-// socket_close(web_server)  // Stop the server
+# Server continues running until closed
+# socket_close(web_server)  # Stop the server
 ```
 
 #### Unix Domain Socket Server
 ```python
-// Start Unix socket server
+# Start Unix socket server
 unix_server = server("unix", "/tmp/server.sock", 30)
 listener = socket_listen(unix_server)
 
@@ -1238,12 +1238,12 @@ while True:
 ```python
 socket_id = new_socket("tcp", "tcp", "localhost:8080")
 
-// Set timeout to 45 seconds
+# Set timeout to 45 seconds
 socket_set_timeout(socket_id, 45)
 
-// Timeout applies to all subsequent operations
+# Timeout applies to all subsequent operations
 client_id = client("tcp", "localhost:8080")
-socket_set_timeout(client_id, 10)  // 10 second timeout for this client
+socket_set_timeout(client_id, 10)  # 10 second timeout for this client
 ```
 
 #### Getting Socket Information
@@ -1260,7 +1260,7 @@ print(f"Timeout: {info['timeout']} seconds")
 
 #### Simple Echo Server
 ```python
-// echo_server.crl
+# echo_server.crl
 import "sockets"
 
 spell start_echo_server():
@@ -1285,7 +1285,7 @@ spell start_echo_server():
             socket_close(client)
             print("Client disconnected")
             
-        ensnare error:
+        ensnare as error:
             print(f"Error handling client: {error}")
 
 start_echo_server()
@@ -1293,30 +1293,30 @@ start_echo_server()
 
 #### HTTP-like Client
 ```python
-// http_client.crl
+# http_client.crl
 import "sockets"
 
 spell make_http_request(host, port, path):
     client_id = client("tcp", f"{host}:{port}", 30)
     
-    // Send HTTP request
+    # Send HTTP request
     request = f"GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n"
     socket_send(client_id, request)
     
-    // Receive response
+    # Receive response
     response = socket_receive(client_id, 4096)
     socket_close(client_id)
     
     return response
 
-// Usage
+# Usage
 response = make_http_request("httpbin.org", "80", "/get")
 print(response)
 ```
 
 #### Chat Server
 ```python
-// chat_server.crl
+# chat_server.crl
 import "sockets"
 
 clients = []
@@ -1328,7 +1328,7 @@ spell handle_client(client_id):
             if len(message) == 0:
                 break
             
-            // Broadcast to all clients
+            # Broadcast to all clients
             broadcast_message = f"Client says: {message}"
             for other_client in clients:
                 if other_client != client_id:
@@ -1337,7 +1337,7 @@ spell handle_client(client_id):
         ensnare:
             break
     
-    // Remove client
+    # Remove client
     clients.remove(client_id)
     socket_close(client_id)
 
@@ -1352,7 +1352,7 @@ spell start_chat_server():
         clients.append(client)
         print(f"Client connected. Total clients: {len(clients)}")
         
-        // Handle client in background (simplified - would use threads/async)
+        # Handle client in background (simplified - would use threads/async)
         handle_client(client)
 
 start_chat_server()
@@ -1406,20 +1406,20 @@ For Unix domain sockets, if the socket file path is already in use:
 
 #### Example of Automatic Port Allocation
 ```python
-// First server gets the requested port
+# First server gets the requested port
 server1 = server("tcp", "localhost:8080", 30)
-// Output: Server started on localhost:8080
+# Output: Server started on localhost:8080
 
-// Second server automatically gets incremented port
+# Second server automatically gets incremented port
 server2 = server("tcp", "localhost:8080", 30)  
-// Output: Port 8080 already allocated, incremented to port 8081
+# Output: Port 8080 already allocated, incremented to port 8081
 
-// Third server gets next available port
+# Third server gets next available port
 server3 = server("tcp", "localhost:8080", 30)
-// Output: Port 8080 already allocated, incremented to port 8082
+# Output: Port 8080 already allocated, incremented to port 8082
 
-// When servers are closed, ports are automatically released
-socket_close(server1)  // Port 8080 is now available again
+# When servers are closed, ports are automatically released
+socket_close(server1)  # Port 8080 is now available again
 ```
 
 #### Port Release and Cleanup
@@ -1437,36 +1437,36 @@ Carrion provides HTTP helper functions for server-side HTTP processing, request 
 
 #### Parsing HTTP Requests
 ```python
-// Parse raw HTTP request data (supports both CRLF and LF line endings)
+# Parse raw HTTP request data (supports both CRLF and LF line endings)
 request_data = "GET /api/users HTTP/1.1\r\nHost: localhost\r\nUser-Agent: test\r\n\r\n"
 request = http_parse_request(request_data)
 
-// Access parsed components
-method = request["method"]        // "GET" (normalized to uppercase)
-path = request["path"]           // "/api/users"
-version = request["version"]     // "HTTP/1.1"
-headers = request["headers"]     // Hash of headers
-body = request["body"]           // Request body content
+# Access parsed components
+method = request["method"]        # "GET" (normalized to uppercase)
+path = request["path"]           # "/api/users"
+version = request["version"]     # "HTTP/1.1"
+headers = request["headers"]     # Hash of headers
+body = request["body"]           # Request body content
 
-// Supports multi-line headers (RFC 2616 compliant)
+# Supports multi-line headers (RFC 2616 compliant)
 multi_line_request = "POST /api HTTP/1.1\r\nContent-Type: multipart/form-data;\r\n boundary=----WebKitFormBoundary\r\n\r\nbody"
 parsed = http_parse_request(multi_line_request)
 
-// Validates HTTP methods and versions
+# Validates HTTP methods and versions
 invalid_request = "INVALID /path HTTP/9.9\r\n\r\n"
-result = http_parse_request(invalid_request)  // Returns error
+result = http_parse_request(invalid_request)  # Returns error
 ```
 
 #### Building HTTP Responses
 ```python
-// Create basic HTTP response
+# Create basic HTTP response
 response = http_response(200, "Hello World")
 
-// Create response with custom headers
+# Create response with custom headers
 headers = {"Content-Type": "application/json", "Cache-Control": "no-cache"}
 json_response = http_response(200, '{"message": "success"}', headers)
 
-// Common status codes
+# Common status codes
 ok_response = http_response(200, "Success")
 created = http_response(201, '{"id": 123, "created": true}', {"Content-Type": "application/json"})
 no_content = http_response(204, "")
@@ -1482,44 +1482,44 @@ server_error = http_response(500, "Internal server error")
 
 #### Directory Listing (Secure)
 ```python
-// List directory contents (only allowed directories)
-// Allowed roots: /var/www, /public, /static, ./public, ./static, ./www
+# List directory contents (only allowed directories)
+# Allowed roots: /var/www, /public, /static, ./public, ./static, ./www
 files = list_directory("/var/www/html")
 for file in files:
     print(f"Name: {file['name']}, Directory: {file['is_directory']}, Size: {file['size']}")
 
-// Path traversal attempts are blocked
-result = list_directory("/var/www/../etc")  // Returns error: path traversal detected
+# Path traversal attempts are blocked
+result = list_directory("/var/www/../etc")  # Returns error: path traversal detected
 
-// Access outside allowed roots is denied
-result = list_directory("/etc/passwd")  // Returns error: access denied
+# Access outside allowed roots is denied
+result = list_directory("/etc/passwd")  # Returns error: access denied
 
-// Enhanced file information returned
-// Each entry contains:
-// - name: file/directory name
-// - is_directory: boolean indicating if it's a directory
-// - size: file size in bytes
-// - mode: file permissions
+# Enhanced file information returned
+# Each entry contains:
+# - name: file/directory name
+# - is_directory: boolean indicating if it's a directory
+# - size: file size in bytes
+# - mode: file permissions
 ```
 
 #### Static File Serving
 ```python
-// Serve static files with automatic content-type detection
+# Serve static files with automatic content-type detection
 response = serve_static_file("/var/www/html/index.html")
-// Returns HTTP/1.1 200 OK response with HTML content
+# Returns HTTP/1.1 200 OK response with HTML content
 
-// Handle non-existent files
+# Handle non-existent files
 response = serve_static_file("/path/to/missing.txt")
-// Returns HTTP/1.1 404 Not Found response
+# Returns HTTP/1.1 404 Not Found response
 
-// Supported content types:
-// - HTML/HTM: text/html
-// - CSS: text/css
-// - JavaScript: application/javascript
-// - JSON: application/json
-// - Images: JPEG, PNG, GIF, SVG
-// - PDF: application/pdf
-// - Others: application/octet-stream
+# Supported content types:
+# - HTML/HTM: text/html
+# - CSS: text/css
+# - JavaScript: application/javascript
+# - JSON: application/json
+# - Images: JPEG, PNG, GIF, SVG
+# - PDF: application/pdf
+# - Others: application/octet-stream
 ```
 
 ### HTTP Functions Reference
@@ -1619,10 +1619,10 @@ The `Server` grimoire provides the foundation for all server types:
 base_server = Server("tcp", "localhost:8080", 30)
 
 # Basic server operations
-base_server.start()              // Start the server
-base_server.shutdown()           // Stop the server  
-base_server.is_active()          // Check if running
-base_server.get_info()           // Get server information
+base_server.start()              # Start the server
+base_server.shutdown()           # Stop the server  
+base_server.is_active()          # Check if running
+base_server.get_info()           # Get server information
 
 # Context management
 base_server.set_context("key", "value")
@@ -1763,7 +1763,7 @@ All servers automatically register for cleanup when created:
 ```python
 # Servers are automatically added to _auto_close_servers
 tcp_server = TCPServer("localhost:8080", 30)
-// Server will be cleaned up automatically on program exit
+# Server will be cleaned up automatically on program exit
 ```
 
 #### Inheritance and Polymorphism
@@ -1790,7 +1790,7 @@ server.set_context("database_url", "postgresql://...")
 server.set_context("max_connections", 100)
 server.set_context("ssl_enabled", True)
 
-// Retrieve with defaults
+# Retrieve with defaults
 db_url = server.get_context("database_url", "sqlite://default.db")
 max_conn = server.get_context("max_connections", 50)
 ```

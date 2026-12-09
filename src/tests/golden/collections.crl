@@ -1,0 +1,45 @@
+# Dicts, equality, membership, conversions, ordering builtins.
+d = {"b": 1, "a": 2}
+d["c"] = 3
+print(d, d.keys(), d.values())
+for k, v in d.items():
+    print(k, v)
+print(d.get("zz", 0), d.get("a"), d.pop("b"), d)
+e = d.copy()
+e.update({"z": 26})
+print(d, e, len(e))
+print({1: "int", 1.0: "float"}, {"x": [1, 2]} == {"x": [1, 2]})
+print([1, [2, 3]] == [1, [2, 3]], (1, 2) == (1, 2), (1,), 2 in (1, 2), 1.0 in [1], "b" in {"b": 1})
+print(list("naïve"), list((1, 2)), list({"k": 1}))
+t = (1, 2)
+copy = list(t)
+copy.append(3)
+print(t, copy)
+print(max(9007199254740993, 1), max([3, 1, 2]), min(3, 1.5), max("apple", "pear"))
+print(sorted([3, 1, 2]), sorted("cab"), [3, 1, 2].sort())
+print(round(2.5), round(3.5), round(-0.5), round(2.567, 2), round(7))
+attempt:
+    sorted([3, "a"])
+ensnare (TypeError) as e:
+    print(e.message)
+attempt:
+    max([])
+ensnare as e:
+    print(e.message)
+print(bool(()), bool([0]), bool(0.0), bool(""), bool(None))
+s = "naïve!"
+print(s[::-1], s[::2], s[1:-1:2], [0, 1, 2, 3, 4, 5][::-2], (0, 1, 2, 3)[1:], s[5:1:-1])
+attempt:
+    x = [1, 2][::0]
+ensnare as e:
+    print(e.message)
+print(sum([1, 2, 3]), sum([0.5, 1]), any([0, "", 3]), all([1, 0]), reversed("ab"), zip([1, 2, 3], "ab"))
+attempt:
+    missing = {"a": 1}["b"]
+ensnare (KeyError) as e:
+    print("missing key:", e.message)
+print(len(s[-10::-1]), len(s[-10:2:-1]), s[10:-10:-1], [1, 2, 3][-5:-4:-1], (1, 2)[:-9:-1])
+print(any([]), all([1, 2]), any([0, 0]), all(["x", [0]]))
+h = ApiRequest().with_auth({"Accept": "json"}, "tok")
+print(h)
+print(ApiRequest().with_auth({}, "tok", "Basic"))

@@ -41,7 +41,7 @@ func extractStringParser(obj object.Object) (string, bool) {
 func convertToCarrionObject(data any) object.Object {
 	switch v := data.(type) {
 	case nil:
-		return &object.None{}
+		return object.NONE
 	case bool:
 		return &object.Boolean{Value: v}
 	case int:
@@ -66,10 +66,10 @@ func convertToCarrionObject(data any) object.Object {
 		}
 		for key, value := range v {
 			keyObj := &object.String{Value: key}
-			result.Pairs[keyObj.HashKey()] = object.HashPair{
+			result.Set(keyObj.HashKey(), object.HashPair{
 				Key:   keyObj,
 				Value: convertToCarrionObject(value),
-			}
+			})
 		}
 		return result
 	case map[any]any:
@@ -87,10 +87,10 @@ func convertToCarrionObject(data any) object.Object {
 				keyStr = fmt.Sprintf("%v", k)
 			}
 			keyObj := &object.String{Value: keyStr}
-			result.Pairs[keyObj.HashKey()] = object.HashPair{
+			result.Set(keyObj.HashKey(), object.HashPair{
 				Key:   keyObj,
 				Value: convertToCarrionObject(value),
-			}
+			})
 		}
 		return result
 	default:
@@ -426,17 +426,17 @@ func iniToCarrion(cfg *ini.File) object.Object {
 		for _, key := range section.Keys() {
 			keyObj := &object.String{Value: key.Name()}
 			valueObj := &object.String{Value: key.Value()}
-			sectionHash.Pairs[keyObj.HashKey()] = object.HashPair{
+			sectionHash.Set(keyObj.HashKey(), object.HashPair{
 				Key:   keyObj,
 				Value: valueObj,
-			}
+			})
 		}
 
 		sectionKeyObj := &object.String{Value: sectionName}
-		result.Pairs[sectionKeyObj.HashKey()] = object.HashPair{
+		result.Set(sectionKeyObj.HashKey(), object.HashPair{
 			Key:   sectionKeyObj,
 			Value: sectionHash,
-		}
+		})
 	}
 
 	return result
@@ -472,10 +472,10 @@ func parseProperties(data string) object.Object {
 
 			keyObj := &object.String{Value: key}
 			valueObj := &object.String{Value: value}
-			result.Pairs[keyObj.HashKey()] = object.HashPair{
+			result.Set(keyObj.HashKey(), object.HashPair{
 				Key:   keyObj,
 				Value: valueObj,
-			}
+			})
 		}
 	}
 
