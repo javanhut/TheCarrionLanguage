@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // findProjectRoot finds the project root by looking for go.mod
@@ -28,156 +30,140 @@ func findProjectRoot() (string, error) {
 	}
 }
 
-// TestExampleFiles runs all example .crl files to ensure they don't crash
-func TestExampleFiles(t *testing.T) {
-	projectRoot, err := findProjectRoot()
+// buildInterpreter compiles the interpreter into a temporary directory and
+// returns the binary's path and the project root.
+func buildInterpreter(t *testing.T) (bin, root string) {
+	t.Helper()
+	root, err := findProjectRoot()
 	if err != nil {
-		t.Fatalf("Failed to find project root: %v", err)
+		t.Fatalf("find project root: %v", err)
 	}
+	bin = filepath.Join(t.TempDir(), "carrion")
+	build := exec.Command("go", "build", "-o", bin, "./src")
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build interpreter: %v\n%s", err, out)
+	}
+	return bin, root
+}
 
-	examplesDir := filepath.Join(projectRoot, "examples")
+// exampleSkips are examples a test run must not execute, with the reason.
+var exampleSkips = map[string]string{
+	"api_request_demo.crl":     "calls the GitHub API over the network",
+	"http_server_demo.crl":     "starts a server that runs until killed",
+	"http_kv_store_demo.crl":   "starts a server that runs until killed",
+	"http_rest_api_demo.crl":   "starts a server that runs until killed",
+	"quick_webserver_demo.crl": "starts a server that runs until killed",
+	"webserver_demo.crl":       "starts a server that runs until killed",
+}
+
+// exampleFailures demonstrate an uncaught error, so they must exit non-zero.
+var exampleFailures = map[string]bool{
+	"failing_with_call.crl": true,
+}
+
+// exampleStdin is the input fed to examples that read from the keyboard.
+var exampleStdin = map[string]string{
+	"math.crl": "6\n3", // no final newline: the last line still counts
+}
+
+// TestExamples runs every example in examples/ and src/examples/ and fails on
+// any error, so a language change that breaks an example is caught here
+// rather than by a user.
+func TestExamples(t *testing.T) {
+	bin, root := buildInterpreter(t)
+
+	// Examples write files and use paths like ../../docs, so they run in a
+	// copy of the tree that keeps its layout and leaves the real one clean.
+	work := t.TempDir()
+	for _, dir := range []string{"examples", "src/examples", "docs"} {
+		if err := os.CopyFS(filepath.Join(work, dir), os.DirFS(filepath.Join(root, dir))); err != nil {
+			t.Fatalf("copy %s: %v", dir, err)
+		}
+	}
 	var files []string
-	files, err = filepath.Glob(filepath.Join(examplesDir, "*.crl"))
-	if err != nil {
-		t.Fatalf("Failed to list example files: %v", err)
+	for _, dir := range []string{"examples", "src/examples"} {
+		found, _ := filepath.Glob(filepath.Join(work, dir, "*.crl"))
+		files = append(files, found...)
 	}
-
 	if len(files) == 0 {
-		t.Skip("No example files found in any expected location")
-		return
+		t.Fatal("no examples found")
 	}
-
-	// Files that are expected to fail (contain invalid syntax or test error conditions)
-	expectedFailures := map[string]bool{
-		"failing_with_call.crl": true, // Intentionally fails assertion
-	}
-
-	// Files to skip (interactive, require external resources, have syntax issues)
-	skipFiles := map[string]bool{
-		"http_kv_store_demo.crl":   true, // Starts HTTP server
-		"http_rest_api_demo.crl":   true, // Starts HTTP server
-		"quick_webserver_demo.crl": true, // Starts HTTP server
-		"webserver_demo.crl":       true, // Starts HTTP server
-	}
-
-	passed := 0
-	failed := 0
-	skipped := 0
 
 	for _, file := range files {
-		filename := filepath.Base(file)
-
-		t.Run(filename, func(t *testing.T) {
-			if skipFiles[filename] {
-				skipped++ // before Skipf: it stops the subtest immediately
-				t.Skipf("Skipping %s - starts server or requires external resources", filename)
+		rel, _ := filepath.Rel(work, file)
+		name := filepath.Base(file)
+		t.Run(rel, func(t *testing.T) {
+			if reason, skip := exampleSkips[name]; skip {
+				t.Skip(reason)
 			}
-
-			// Run the Carrion interpreter on the file
-			mainPath := filepath.Join(projectRoot, "src", "main.go")
-			cmd := exec.Command("go", "run", mainPath, file)
-			cmd.Dir = projectRoot
-			output, err := cmd.CombinedOutput()
-
-			if expectedFailures[filename] {
-				if err == nil {
-					t.Errorf("Expected %s to fail, but it succeeded", filename)
-					failed++
-				} else {
-					t.Logf("Expected failure for %s: %v", filename, err)
-					passed++
-				}
-			} else {
-				if err != nil {
-					t.Errorf("Failed to run %s: %v\nOutput: %s", filename, err, output)
-					failed++
-				} else {
-					t.Logf("Successfully ran %s", filename)
-					passed++
-				}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, name)
+			cmd.Dir = filepath.Dir(file)
+			cmd.Stdin = strings.NewReader(exampleStdin[name])
+			out, err := cmd.CombinedOutput()
+			switch {
+			case ctx.Err() != nil:
+				t.Fatalf("timed out after 30s\n%s", ansiEscape.ReplaceAllString(string(out), ""))
+			case exampleFailures[name] && err == nil:
+				t.Errorf("expected an uncaught error, but it exited cleanly")
+			case !exampleFailures[name] && err != nil:
+				t.Errorf("%v\n%s", err, ansiEscape.ReplaceAllString(string(out), ""))
 			}
 		})
-	}
-
-	// Print summary
-	total := passed + failed
-	if total > 0 {
-		fmt.Printf("\nIntegration Test Summary:\n")
-		fmt.Printf("Passed: %d\n", passed)
-		fmt.Printf("Failed: %d\n", failed)
-		fmt.Printf("Skipped: %d\n", skipped)
-		fmt.Printf("Total: %d\n", len(files))
-		fmt.Printf("Success Rate: %.1f%%\n", float64(passed)/float64(total)*100)
 	}
 }
 
-// TestBasicFunctionality tests core language features that should work
-func TestBasicFunctionality(t *testing.T) {
-	projectRoot, err := findProjectRoot()
+// TestREPLSession drives the interactive prompt through a pipe: errors must
+// quote the input that failed, the session must survive them, and exit()
+// must end it.
+func TestREPLSession(t *testing.T) {
+	bin, _ := buildInterpreter(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin)
+	cmd.Dir = t.TempDir()
+	cmd.Stdin = strings.NewReader("x = [1, 2, 3]\nx[::-1]\n{\"a\": 1}[\"b\"]\nprint(\"still alive\")\nexit()\nprint(\"after exit\")\n")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("REPL did not exit\n%s", out)
+	}
 	if err != nil {
-		t.Fatalf("Failed to find project root: %v", err)
+		t.Fatalf("REPL exited with %v\n%s", err, out)
 	}
-
-	tests := []struct {
-		name    string
-		code    string
-		wantErr bool
-	}{
-		{
-			name:    "simple_print",
-			code:    `print("Hello, World!")`,
-			wantErr: false,
-		},
-		{
-			name:    "arithmetic_direct",
-			code:    `print(2 + 3)`,
-			wantErr: false,
-		},
-		{
-			name: "simple_if",
-			code: `if True:
-    print("yes")
-else:
-    print("no")`,
-			wantErr: false,
-		},
-		{
-			name:    "array_literal_direct",
-			code:    `print(len([1, 2, 3]))`,
-			wantErr: false,
-		},
-		{
-			name: "builtin_functions",
-			code: `print(len("hello"))
-print(str(42))
-print(int("10"))`,
-			wantErr: false,
-		},
+	got := ansiEscape.ReplaceAllString(string(out), "")
+	for _, want := range []string{"[3, 2, 1]", "KeyError: 'b'", "1 | {\"a\": 1}[\"b\"]", "still alive"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %q\n%s", want, got)
+		}
 	}
+	if strings.Contains(got, "after exit") || strings.Contains(got, "1 | x = [1, 2, 3]") {
+		t.Errorf("exit() ignored, or the error quoted the wrong input\n%s", got)
+	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Write code to temporary file
-			tmpFile := filepath.Join(os.TempDir(), tt.name+".crl")
-			err := os.WriteFile(tmpFile, []byte(tt.code), 0644)
-			if err != nil {
-				t.Fatalf("Failed to write temp file: %v", err)
-			}
-			defer os.Remove(tmpFile)
-
-			// Run the code
-			mainPath := filepath.Join(projectRoot, "src", "main.go")
-			cmd := exec.Command("go", "run", mainPath, tmpFile)
-			cmd.Dir = projectRoot
-			output, err := cmd.CombinedOutput()
-
-			if tt.wantErr && err == nil {
-				t.Errorf("Expected error but got none. Output: %s", output)
-			} else if !tt.wantErr && err != nil {
-				t.Errorf("Unexpected error: %v\nOutput: %s", err, output)
-			} else if !tt.wantErr {
-				t.Logf("Success: %s", strings.TrimSpace(string(output)))
-			}
-		})
+// TestSindriAppraisals builds the sindri test runner and runs the Carrion-level
+// test suites under tests/, so they fail go test instead of going unrun.
+func TestSindriAppraisals(t *testing.T) {
+	_, root := buildInterpreter(t)
+	sindri := filepath.Join(t.TempDir(), "sindri")
+	build := exec.Command("go", "build", "-o", sindri, ".")
+	build.Dir = filepath.Join(root, "cmd", "sindri")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build sindri: %v\n%s", err, out)
+	}
+	work := t.TempDir()
+	if err := os.CopyFS(filepath.Join(work, "tests"), os.DirFS(filepath.Join(root, "tests"))); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, sindri, "appraise", "tests")
+	cmd.Dir = work
+	out, err := cmd.CombinedOutput()
+	got := ansiEscape.ReplaceAllString(string(out), "")
+	if ctx.Err() != nil || err != nil || strings.Contains(got, "FAILED") || !strings.Contains(got, "Passed:") {
+		t.Errorf("sindri appraise failed (%v)\n%s", err, got)
 	}
 }

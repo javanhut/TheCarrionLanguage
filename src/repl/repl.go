@@ -273,7 +273,6 @@ func Start(in io.Reader, out io.Writer, env *object.Environment) {
 	currentIndentLevel := 0
 	baseIndentLevel := 0
 	inIfBlock := false
-	lineNumber := 1            // Track line numbers for error context
 	consecutiveEmptyLines := 0 // Track consecutive empty lines for double-enter detection
 
 	print(out, "Welcome to the Carrion Programming Language REPL!")
@@ -309,22 +308,16 @@ func Start(in io.Reader, out io.Writer, env *object.Environment) {
 			continue
 		}
 
-		// Register this line for error context
-		utils.RegisterReplLine(lineNumber, input)
-		lineNumber++
-
 		trimmedLine := strings.ToLower(strings.TrimSpace(input))
 
 		// Handle special commands only at the primary prompt
 		if !isMultiline {
 			switch trimmedLine {
-			case "exit", "quit", "q", "qa", "qa!":
+			case "exit", "quit", "exit()", "quit()", "q", "qa", "qa!":
 				print(out, "Farewell, May the All Father bless your travels!")
 				return
 			case "clear":
 				clearScreen(out)
-				utils.ClearReplHistory() // Clear history on screen clear
-				lineNumber = 1           // Reset line counter
 				continue
 			case "mimir", "MIMIR", "Mimir", "help":
 				cmd := exec.Command("mimir")
@@ -500,10 +493,13 @@ func ProcessFile(filePath string, out io.Writer, env *object.Environment) error 
 func tryParseAndEval(input string, out io.Writer, env *object.Environment) (object.Object, bool, bool) {
 	if out == nil {
 	}
-	l := lexer.NewWithFilename(
-		input,
-		"<repl>",
-	) // Use <repl> as the filename for better error reporting
+	// Error reports quote this input by line number, counted from 1 per input
+	// like its tokens, so they show the code that failed.
+	utils.ClearReplHistory()
+	for i, line := range strings.Split(input, "\n") {
+		utils.RegisterReplLine(i+1, line)
+	}
+	l := lexer.NewWithFilename(input, "<repl>")
 	p := parser.New(l)
 	program := p.ParseProgram()
 

@@ -2,6 +2,7 @@ package evaluator
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -41,6 +43,7 @@ type CallContext struct {
 	IsDirectExecution bool             // True when file is run directly, false when imported
 	MethodGrimoire    *object.Grimoire // The grimoire that owns the current method
 	SourceFile        string           // The source file path being evaluated (for relative imports)
+	callSite          bool             // pushed by a call expression: marks the caller's line, not a frame
 }
 
 // CleanupGlobalState clears all global state maps to prevent memory leaks
@@ -152,6 +155,8 @@ func getNodeToken(node ast.Node) *token.Token {
 		return &n.Token
 	case *ast.FunctionDefinition:
 		return &n.Token
+	case *ast.FunctionLiteral:
+		return &n.Token
 	case *ast.CallExpression:
 		return &n.Token
 	case *ast.ReturnStatement:
@@ -230,47 +235,10 @@ func newErrorWithTrace(
 		ErrorType:     object.ERROR_OBJ,
 		Message:       message,
 		Position:      pos,
-		Stack:         []object.StackTraceEntry{},
 		CustomDetails: make(map[string]object.Object),
 	}
 
-	// Build stack trace from context
-	currentCtx := ctx
-	for currentCtx != nil {
-		if currentCtx.Node != nil {
-			nodePos := getSourcePosition(currentCtx.Node)
-
-			// If current node has unknown filename, try to get it from parent context
-			if (nodePos.Filename == "unknown" || nodePos.Filename == "") && currentCtx.Parent != nil && currentCtx.Parent.Node != nil {
-				parentPos := getSourcePosition(currentCtx.Parent.Node)
-				if parentPos.Filename != "unknown" && parentPos.Filename != "" {
-					nodePos.Filename = parentPos.Filename
-				}
-			}
-
-			entry := object.StackTraceEntry{
-				FunctionName: currentCtx.FunctionName,
-				Position:     nodePos,
-			}
-
-			// Skip duplicate consecutive entries with same function name and unknown location
-			shouldSkip := false
-			if len(err.Stack) > 0 {
-				lastEntry := err.Stack[len(err.Stack)-1]
-				if lastEntry.FunctionName == entry.FunctionName &&
-					(entry.Position.Filename == "unknown" || entry.Position.Filename == "") &&
-					(lastEntry.Position.Filename != "unknown" && lastEntry.Position.Filename != "") {
-					shouldSkip = true
-				}
-			}
-
-			if !shouldSkip {
-				err.Stack = append(err.Stack, entry)
-			}
-		}
-		currentCtx = currentCtx.Parent
-	}
-
+	err.Stack = traceback(pos, ctx)
 	return err
 }
 
@@ -287,7 +255,6 @@ func newCustomErrorWithTrace(
 		ErrorType:     object.CUSTOM_ERROR_OBJ, // Use ErrorType instead of Type
 		Message:       fmt.Sprintf("%s: %s", name, message),
 		Position:      pos,
-		Stack:         []object.StackTraceEntry{},
 		CustomDetails: details,
 	}
 
@@ -297,20 +264,13 @@ func newCustomErrorWithTrace(
 	// Message carries a "Name: " prefix for display; keep the raw text for e.message.
 	err.CustomDetails["message"] = &object.String{Value: message}
 
-	// Build stack trace from context
-	currentCtx := ctx
-	for currentCtx != nil {
-		if currentCtx.Node != nil {
-			entry := object.StackTraceEntry{
-				FunctionName: currentCtx.FunctionName,
-				Position:     getSourcePosition(currentCtx.Node),
-			}
-			err.Stack = append(err.Stack, entry)
-		}
-		currentCtx = currentCtx.Parent
-	}
-
+	err.Stack = traceback(pos, ctx)
 	return err
+}
+
+// newTypedError is newError for an error of a known class.
+func newTypedError(class, format string, args ...any) object.Object {
+	return &object.Error{Message: fmt.Sprintf(format, args...), Class: class}
 }
 
 func newError(format string, args ...any) object.Object {
@@ -444,30 +404,6 @@ func hasSelfInEnv(env *object.Environment) bool {
 	return hasSelf
 }
 
-// isInMethodContext checks if the current context is inside a grimoire method
-func isInMethodContext(ctx *CallContext) bool {
-	// Traverse the context chain to find any method context
-	current := ctx
-	for current != nil {
-		if current.FunctionName != "" && strings.Contains(current.FunctionName, ".") {
-			return true
-		}
-		current = current.Parent
-	}
-	return false
-}
-
-// getContextName returns a debug-friendly context name
-func getContextName(ctx *CallContext) string {
-	if ctx == nil {
-		return "nil"
-	}
-	if ctx.FunctionName == "" {
-		return "unnamed"
-	}
-	return ctx.FunctionName
-}
-
 func isErrorWithTrace(obj object.Object) bool {
 	_, ok := obj.(*object.ErrorWithTrace)
 	return ok
@@ -485,7 +421,7 @@ func Eval(node ast.Node, env *object.Environment, ctx *CallContext) object.Objec
 	// Add ctx validation
 	if ctx == nil {
 		ctx = &CallContext{
-			FunctionName: "<unknown>",
+			FunctionName: "main", // top-level code, e.g. a REPL input
 			Node:         node,
 			Parent:       nil,
 			env:          env,
@@ -494,11 +430,9 @@ func Eval(node ast.Node, env *object.Environment, ctx *CallContext) object.Objec
 
 	// Create a new call context if node is a function call
 	if callExp, ok := node.(*ast.CallExpression); ok {
-		funcName := ""
+		funcName := "<anonymous function>"
 		if ident, ok := callExp.Function.(*ast.Identifier); ok {
 			funcName = ident.Value
-		} else {
-			funcName = "<anonymous function>"
 		}
 
 		newCtx := &CallContext{
@@ -507,6 +441,7 @@ func Eval(node ast.Node, env *object.Environment, ctx *CallContext) object.Objec
 			Parent:         ctx,
 			env:            env,
 			MethodGrimoire: ctx.MethodGrimoire, // Inherit from parent
+			callSite:       true,
 		}
 		ctx = newCtx
 	}
@@ -553,22 +488,19 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 			msg, secondIsString := second.(*object.String)
 			if condIsBool && secondIsString {
 				if !isTruthy(cond) {
-					details := map[string]object.Object{"expression": &object.String{Value: node.Condition.String()}}
-					return newCustomErrorWithTrace("Assertion Check Failed", msg.Value, node, ctx, details)
+					return assertionError(msg.Value, node, ctx, "expression", &object.String{Value: node.Condition.String()})
 				}
 				return object.NONE
 			}
 			if !valuesEqual(cond, second) {
-				details := map[string]object.Object{"actual": cond, "expected": second}
-				return newCustomErrorWithTrace("Assertion Check Failed",
-					fmt.Sprintf("expected %s, got %s", object.Repr(second), object.Repr(cond)), node, ctx, details)
+				return assertionError(fmt.Sprintf("expected %s, got %s", object.Repr(second), object.Repr(cond)),
+					node, ctx, "actual", cond, "expected", second)
 			}
 			return object.NONE
 		}
 
 		if !isTruthy(cond) {
-			details := map[string]object.Object{"expression": &object.String{Value: node.Condition.String()}}
-			return newCustomErrorWithTrace("Assertion Check Failed", "Assertion failed: "+node.Condition.String(), node, ctx, details)
+			return assertionError(node.Condition.String(), node, ctx, "expression", &object.String{Value: node.Condition.String()})
 		}
 		return object.NONE
 
@@ -714,6 +646,8 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 		return evalTupleLiteral(node, env, ctx)
 	case *ast.HashLiteral:
 		return evalHashLiteral(node, env, ctx)
+	case *ast.FunctionLiteral:
+		return &object.Function{Parameters: node.Parameters, Body: node.Body, Env: env}
 	case *ast.FunctionDefinition:
 		fnObj := &object.Function{
 			Parameters: node.Parameters,
@@ -791,7 +725,7 @@ func evalNode(node ast.Node, env *object.Environment, ctx *CallContext) object.O
 				}
 				// Check for duplicate keyword argument
 				if _, exists := namedArgs[namedArg.Name.Value]; exists {
-					return newErrorWithTrace("duplicate keyword argument: %s", node, ctx, namedArg.Name.Value)
+					return newClassedError("TypeError", "duplicate keyword argument: %s", node, ctx, namedArg.Name.Value)
 				}
 				namedArgs[namedArg.Name.Value] = val
 			} else {
@@ -1039,7 +973,7 @@ func evalRaiseStatement(
 		return newCustomErrorWithTrace("Error", str.Value, node, ctx, details)
 	}
 
-	return newErrorWithTrace("cannot raise non-error object: %s", node, ctx, getObjectTypeString(errObj))
+	return newClassedError("TypeError", "cannot raise non-error object: %s", node, ctx, getObjectTypeString(errObj))
 }
 
 func evalExpressions(
@@ -1135,7 +1069,7 @@ func ensnareMatches(clause *ast.EnsnareClause, err object.Object, env *object.En
 			if clause.Alias == nil && ident.Value != "" && unicode.IsLower(rune(ident.Value[0])) {
 				return true, ident.Value, nil
 			}
-			return false, "", newErrorWithTrace("unknown error type '%s' in ensnare", ident, ctx, ident.Value)
+			return false, "", newClassedError("NameError", "unknown error type '%s' in ensnare", ident, ctx, ident.Value)
 		}
 	}
 	cond := Eval(clause.Condition, env, ctx)
@@ -1204,6 +1138,9 @@ func errorClass(err object.Object) (string, *object.Grimoire) {
 		}
 		return classifyRuntimeError(e.Message), nil
 	case *object.Error:
+		if e.Class != "" {
+			return e.Class, nil
+		}
 		return classifyRuntimeError(e.Message), nil
 	}
 	return "RuntimeError", nil
@@ -1252,6 +1189,14 @@ func classifyRuntimeError(msg string) string {
 		return "KeyError"
 	case has("undefined property or method", "has no method", "has no property", "not found on"):
 		return "AttributeError"
+	case has("no such file or directory", "cannot find the"): // Unix, Windows
+		return "FileNotFoundError"
+	case has("permission denied", "Access is denied"):
+		return "PermissionError"
+	case has("file exists", "already exists"):
+		return "FileExistsError"
+	case has("is a directory", "not a directory", "directory not empty", "too many open files"):
+		return "OSError"
 	case has("cannot convert", "invalid literal", "could not convert"):
 		return "ValueError"
 	case has("unsupported operation", "unknown operator", "type mismatch", "not callable", "not iterable", "cannot compare",
@@ -1275,7 +1220,7 @@ func evalWithStatement(
 	}
 	withCtx := &CallContext{FunctionName: "autoclose", Node: ws.Body, Parent: ctx, env: env}
 	if lk, ok := resource.(*object.Lock); ok {
-		lk.Acquire() // autoclose lock: holds the lock for the block
+		lk.Acquire(-1) // autoclose lock: holds the lock for the block
 		defer lk.Release()
 	}
 	result := Eval(ws.Body, env, withCtx)
@@ -1337,37 +1282,55 @@ func evalAssignStatement(
 	env *object.Environment,
 	ctx *CallContext,
 ) object.Object {
-	switch target := node.Name.(type) {
-	case *ast.Identifier:
-		val := Eval(node.Value, env, ctx)
-		if isError(val) {
-			return val
-		}
+	// As in Python, the value is computed before any target is evaluated.
+	val := Eval(node.Value, env, ctx)
+	if isError(val) {
+		return val
+	}
+	if err := assignTo(node.Name, val, node.TypeHint, node, env, ctx); err != nil {
+		return err
+	}
+	return val
+}
 
+// typeHintsDeclared becomes true at the first annotated assignment (x: int = 1).
+// Until then no variable can carry a hint, so assignments skip looking one up.
+var typeHintsDeclared atomic.Bool
+
+// assignTo binds val to an assignment or loop target: a name, an attribute,
+// an index, or a (nested) tuple of targets, which unpacks any iterable.
+// hint is the type hint of an annotated name, or nil. It returns an error or nil.
+func assignTo(target ast.Expression, val object.Object, hint ast.Expression, node ast.Node, env *object.Environment, ctx *CallContext) object.Object {
+	switch t := target.(type) {
+	case *ast.Identifier:
+		if t.Value == ".." { // discards the value
+			return nil
+		}
 		// Check type hint if present
-		if node.TypeHint != nil {
+		if hint != nil {
 			// Get the type name from the type hint expression
-			typeHintIdent, ok := node.TypeHint.(*ast.Identifier)
+			typeHintIdent, ok := hint.(*ast.Identifier)
 			if !ok {
-				return newErrorWithTrace("invalid type hint: %s", node, ctx, node.TypeHint.String())
+				return newErrorWithTrace("invalid type hint: %s", node, ctx, hint.String())
 			}
 			expectedType := typeHintIdent.Value
 
 			// Validate the type
 			if !checkType(val, expectedType) {
-				return newClassedError("TypeError", "type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), target.Value, expectedType)
+				return newClassedError("TypeError", "type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), t.Value, expectedType)
 			}
 
 			// Store the type hint for future validations
-			typeHintKey := "__type_hint__" + target.Value
+			typeHintKey := "__type_hint__" + t.Value
 			env.Set(typeHintKey, &object.String{Value: expectedType})
-		} else {
+			typeHintsDeclared.Store(true)
+		} else if typeHintsDeclared.Load() {
 			// Check if variable already has a type hint from previous assignment
-			typeHintKey := "__type_hint__" + target.Value
+			typeHintKey := "__type_hint__" + t.Value
 			if existingTypeHint, exists := env.Get(typeHintKey); exists {
 				if typeHintStr, ok := existingTypeHint.(*object.String); ok {
 					if !checkType(val, typeHintStr.Value) {
-						return newClassedError("TypeError", "type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), target.Value, typeHintStr.Value)
+						return newClassedError("TypeError", "type mismatch: cannot assign %s to variable '%s' with type hint %s", node, ctx, getObjectTypeString(val), t.Value, typeHintStr.Value)
 					}
 				}
 			}
@@ -1376,130 +1339,54 @@ func evalAssignStatement(
 		// Don't wrap primitives - this breaks arithmetic operations
 		// Wrapping should only happen for explicit method calls on literals
 
-		env.SetWithGlobalCheck(target.Value, val)
-		return val
-
+		env.SetWithGlobalCheck(t.Value, val)
+		return nil
 	case *ast.DotExpression:
-		left := Eval(target.Left, env, ctx)
+		left := Eval(t.Left, env, ctx)
 		if isError(left) {
 			return left
 		}
 		instance, ok := left.(*object.Instance)
 		if !ok {
-			return newErrorWithTrace("invalid assignment target: %s", target, ctx, left.Type())
+			return newClassedError("AttributeError", "cannot set attribute '%s' on %s", node, ctx, t.Right.Value, getObjectTypeString(left))
 		}
-		val := Eval(node.Value, env, ctx)
-		if isError(val) {
-			return val
-		}
-		instance.Env.Set(target.Right.Value, val)
-		return val
-
-	case *ast.TupleLiteral:
-		val := Eval(node.Value, env, ctx)
-		if isError(val) {
-			return val
-		}
-
-		var values []object.Object
-		switch v := val.(type) {
-		case *object.Tuple:
-			values = v.Elements
-		case *object.Array:
-			values = v.Elements
-		case *object.Instance:
-			// Handle Array instance unpacking
-			if v.Grimoire.Name == "Array" {
-				if elements, ok := v.Env.Get("elements"); ok {
-					if arr, ok := elements.(*object.Array); ok {
-						// Check if this is a pairs() result (array of tuples) being unpacked into 2 variables
-						if len(target.Elements) == 2 {
-							// Check if all elements are tuples (or empty array)
-							allTuples := len(arr.Elements) == 0 // Empty array counts as "all tuples"
-							if !allTuples {
-								allTuples = true
-								for _, elem := range arr.Elements {
-									if _, ok := elem.(*object.Tuple); !ok {
-										allTuples = false
-										break
-									}
-								}
-							}
-
-							if allTuples {
-								// Extract keys and values from tuples
-								keys := &object.Array{Elements: []object.Object{}}
-								vals := &object.Array{Elements: []object.Object{}}
-
-								for _, elem := range arr.Elements {
-									if tuple, ok := elem.(*object.Tuple); ok && len(tuple.Elements) == 2 {
-										keys.Elements = append(keys.Elements, tuple.Elements[0])
-										vals.Elements = append(vals.Elements, tuple.Elements[1])
-									}
-								}
-
-								// Assign to variables
-								for i, expr := range target.Elements {
-									ident, ok := expr.(*ast.Identifier)
-									if !ok {
-										return newErrorWithTrace("invalid assignment target in tuple assignment", node, ctx)
-									}
-									if i == 0 {
-										env.Set(ident.Value, keys)
-									} else {
-										env.Set(ident.Value, vals)
-									}
-								}
-								return val
-							}
-						}
-
-						// Regular array unpacking
-						values = arr.Elements
-					}
-				}
-			}
-			if values == nil {
-				return newErrorWithTrace("cannot unpack instance of %s", node, ctx, v.Grimoire.Name)
-			}
-		default:
-			return newErrorWithTrace("cannot unpack non-iterable type: %s", node, ctx, val.Type())
-		}
-
-		if len(target.Elements) != len(values) {
-			return newErrorWithTrace("unpacking mismatch: expected %d values, got %d",
-				node, ctx, len(target.Elements), len(values))
-		}
-
-		for i, expr := range target.Elements {
-			ident, ok := expr.(*ast.Identifier)
-			if !ok {
-				return newErrorWithTrace("invalid assignment target in tuple assignment", node, ctx)
-			}
-			env.Set(ident.Value, values[i])
-		}
-		return val
+		instance.Env.Set(t.Right.Value, val)
+		return nil
 	case *ast.IndexExpression:
-		left := Eval(target.Left, env, ctx)
+		left := Eval(t.Left, env, ctx)
 		if isError(left) {
 			return left
 		}
-
-		index := Eval(target.Index, env, ctx)
+		index := Eval(t.Index, env, ctx)
 		if isError(index) {
 			return index
 		}
-
-		val := Eval(node.Value, env, ctx)
-		if isError(val) {
-			return val
+		if res := evalIndexAssignment(left, index, val, node, ctx); isError(res) {
+			return res
 		}
-
-		return evalIndexAssignment(left, index, val, node, ctx)
-
-	default:
-		return newErrorWithTrace("invalid assignment target: %T", node, ctx, node.Name)
+		return nil
+	case *ast.TupleLiteral:
+		var values []object.Object
+		if err := iterate(val, node, env, ctx, func(item object.Object) bool {
+			values = append(values, item)
+			return len(values) <= len(t.Elements) // one extra is enough to know there are too many
+		}); err != nil {
+			return err
+		}
+		if len(values) > len(t.Elements) {
+			return newClassedError("ValueError", "too many values to unpack (expected %d)", node, ctx, len(t.Elements))
+		}
+		if len(values) < len(t.Elements) {
+			return newClassedError("ValueError", "not enough values to unpack (expected %d, got %d)", node, ctx, len(t.Elements), len(values))
+		}
+		for i, el := range t.Elements {
+			if err := assignTo(el, values[i], nil, node, env, ctx); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
+	return newErrorWithTrace("cannot assign to %s", node, ctx, target.String())
 }
 
 func evalIndexAssignment(
@@ -1511,7 +1398,7 @@ func evalIndexAssignment(
 	case *object.Array:
 		intIndex, ok := index.(*object.Integer)
 		if !ok {
-			return newErrorWithTrace("array index must be INTEGER, got %s", node, ctx, index.Type())
+			return newClassedError("TypeError", "array index must be INTEGER, got %s", node, ctx, index.Type())
 		}
 
 		idx := intIndex.Value
@@ -1540,7 +1427,7 @@ func evalIndexAssignment(
 		unwrappedIndex := unwrapPrimitive(index)
 		key, ok := unwrappedIndex.(object.Hashable)
 		if !ok {
-			return newErrorWithTrace("unusable as hash key: %s", node, ctx, unwrappedIndex.Type())
+			return newClassedError("TypeError", "unusable as hash key: %s", node, ctx, unwrappedIndex.Type())
 		}
 
 		pair := object.HashPair{Key: unwrappedIndex, Value: value}
@@ -1553,10 +1440,10 @@ func evalIndexAssignment(
 		if unwrapped != array {
 			return evalIndexAssignment(unwrapped, index, value, node, ctx)
 		}
-		return newErrorWithTrace("index assignment not supported: %s", node, ctx, array.Type())
+		return newClassedError("TypeError", "index assignment not supported: %s", node, ctx, array.Type())
 
 	default:
-		return newErrorWithTrace("index assignment not supported: %s", node, ctx, array.Type())
+		return newClassedError("TypeError", "index assignment not supported: %s", node, ctx, array.Type())
 	}
 }
 
@@ -1642,7 +1529,7 @@ func evalGrimoireDefinition(
 		}
 		parentGrimoire, ok = parentObj.(*object.Grimoire)
 		if !ok {
-			return newErrorWithTrace("'%s' is not a grimoire", node, ctx, node.Inherits.Value)
+			return newClassedError("TypeError", "'%s' is not a grimoire", node, ctx, node.Inherits.Value)
 		}
 
 		maps.Copy(methods, parentGrimoire.Methods)
@@ -1729,12 +1616,12 @@ func evalStaticMethodCall(
 	}
 
 	if method.IsPrivate && !sameClass(env, grimoire) {
-		return newErrorWithTrace("private static method '%s' not accessible outside its defining class",
+		return newClassedError("AttributeError", "private static method '%s' not accessible outside its defining class",
 			ctx.Node, ctx, methodName)
 	}
 
 	if method.IsProtected && !sameOrSubclass(env, grimoire) {
-		return newErrorWithTrace("protected static method '%s' not accessible here",
+		return newClassedError("AttributeError", "protected static method '%s' not accessible here",
 			ctx.Node, ctx, methodName)
 	}
 
@@ -1982,7 +1869,7 @@ func sortedCopy(items []object.Object) ([]object.Object, object.Object) {
 	slices.SortStableFunc(out, func(a, b object.Object) int {
 		c, ok := orderOf(a, b)
 		if !ok && bad == nil {
-			bad = newError("cannot compare %s and %s", getObjectTypeString(a), getObjectTypeString(b))
+			bad = newTypedError("TypeError", "cannot compare %s and %s", getObjectTypeString(a), getObjectTypeString(b))
 		}
 		return c
 	})
@@ -1996,6 +1883,13 @@ func sortedCopy(items []object.Object) ([]object.Object, object.Object) {
 // instances, as a slice.
 func iterableItems(v object.Object) ([]object.Object, bool) {
 	switch c := unwrapPrimitive(v).(type) {
+	case *object.Range:
+		// ponytail: list(range(10**12)) still tries to build it all, as Python does.
+		out := make([]object.Object, c.Len())
+		for i := range out {
+			out[i] = object.NewInteger(c.At(int64(i)))
+		}
+		return out, true
 	case *object.Array:
 		return c.Elements, true
 	case *object.Tuple:
@@ -2023,17 +1917,17 @@ func extremum(name string, want int, args []object.Object) object.Object {
 	if len(args) == 1 {
 		var ok bool
 		if items, ok = iterableItems(args[0]); !ok {
-			return newError("'%s' object is not iterable", getObjectTypeString(args[0]))
+			return newTypedError("TypeError", "'%s' object is not iterable", getObjectTypeString(args[0]))
 		}
 	}
 	if len(items) == 0 {
-		return newError("%s() arg is an empty sequence", name)
+		return newTypedError("ValueError", "%s() arg is an empty sequence", name)
 	}
 	best := items[0]
 	for _, item := range items[1:] {
 		c, ok := orderOf(item, best)
 		if !ok {
-			return newError("cannot compare %s and %s", getObjectTypeString(item), getObjectTypeString(best))
+			return newTypedError("TypeError", "cannot compare %s and %s", getObjectTypeString(item), getObjectTypeString(best))
 		}
 		if c == want {
 			best = item
@@ -2069,12 +1963,12 @@ func evalGrimoireMethodCall(
 	}
 
 	if method.IsPrivate && !sameClass(env, instance.Grimoire) {
-		return newErrorWithTrace("private method '%s' not accessible outside its defining class",
+		return newClassedError("AttributeError", "private method '%s' not accessible outside its defining class",
 			ctx.Node, ctx, methodName)
 	}
 
 	if method.IsProtected && !sameOrSubclass(env, instance.Grimoire) {
-		return newErrorWithTrace("protected method '%s' not accessible here",
+		return newClassedError("AttributeError", "protected method '%s' not accessible here",
 			ctx.Node, ctx, methodName)
 	}
 
@@ -2222,7 +2116,7 @@ func evalCallExpressionWithNamed(
 
 	case *object.Grimoire:
 		if f.IsArcane {
-			return newErrorWithTrace("cannot instantiate arcane grimoire: %s", ctx.Node, ctx, f.Name)
+			return newClassedError("TypeError", "cannot instantiate arcane grimoire: %s", ctx.Node, ctx, f.Name)
 		}
 		instance := object.NewInstance(f)
 		if f.InitMethod == nil {
@@ -2255,10 +2149,13 @@ func evalCallExpressionWithNamed(
 
 	case *object.Builtin:
 		if len(named) > 0 {
-			return newErrorWithTrace("%s() does not accept keyword arguments", ctx.Node, ctx, ctx.FunctionName)
+			return newClassedError("TypeError", "%s() does not accept keyword arguments", ctx.Node, ctx, ctx.FunctionName)
 		}
 		res := f.Fn(pos...)
 		if err, ok := res.(*object.Error); ok {
+			if err.Class != "" {
+				return newClassedError(err.Class, "%s", ctx.Node, ctx, err.Message)
+			}
 			return newErrorWithTrace("%s", ctx.Node, ctx, err.Message)
 		}
 		return res
@@ -2295,8 +2192,8 @@ func bindArguments(
 		hint     ast.Expression
 		variadic bool
 	}
-	specs := make([]paramSpec, 0, len(fn.Parameters))
-	declared := make(map[string]bool, len(fn.Parameters))
+	var buf [8]paramSpec // on the stack: binding runs on every call
+	specs := buf[:0]
 	maxPositional := 0
 	hasVariadic := false
 	for _, pExpr := range fn.Parameters {
@@ -2317,7 +2214,6 @@ func bindArguments(
 			hasVariadic = true
 			continue
 		}
-		declared[spec.name] = true
 		if !hasVariadic {
 			maxPositional++
 		}
@@ -2326,7 +2222,7 @@ func bindArguments(
 	if len(named) > 0 {
 		unknown := []string{}
 		for k := range named {
-			if !declared[k] {
+			if !slices.ContainsFunc(specs, func(s paramSpec) bool { return s.name == k && !s.variadic }) {
 				unknown = append(unknown, k)
 			}
 		}
@@ -2496,9 +2392,9 @@ func evalDotExpression(
 		suggCtx := object.BuildSuggestionContext(nil, fieldOrMethodName, namespace.Env)
 		suggestion := object.FormatSuggestion(suggCtx)
 		if suggestion != "" {
-			return newErrorWithTrace("undefined member in namespace: %s. %s", node, ctx, fieldOrMethodName, suggestion)
+			return newClassedError("AttributeError", "undefined member in namespace: %s. %s", node, ctx, fieldOrMethodName, suggestion)
 		}
-		return newErrorWithTrace("undefined member in namespace: %s", node, ctx, fieldOrMethodName)
+		return newClassedError("AttributeError", "undefined member in namespace: %s", node, ctx, fieldOrMethodName)
 	}
 
 	// Handle static method calls on grimoire classes
@@ -2510,9 +2406,9 @@ func evalDotExpression(
 			suggCtx := object.BuildSuggestionContext(grimoire, methodName, env)
 			suggestion := object.FormatSuggestion(suggCtx)
 			if suggestion != "" {
-				return newErrorWithTrace("undefined static method: %s. %s", node, ctx, methodName, suggestion)
+				return newClassedError("AttributeError", "undefined static method: %s. %s", node, ctx, methodName, suggestion)
 			}
-			return newErrorWithTrace("undefined static method: %s", node, ctx, methodName)
+			return newClassedError("AttributeError", "undefined static method: %s", node, ctx, methodName)
 		}
 
 		// Return a static method wrapper that doesn't require self
@@ -2538,15 +2434,45 @@ func evalDotExpression(
 
 	if lk, ok := leftObj.(*object.Lock); ok {
 		switch node.Right.Value {
-		case "acquire":
+		case "acquire": // acquire(blocking=True, timeout=-1), as in Python
 			return &object.Builtin{Fn: func(args ...object.Object) object.Object {
-				lk.Acquire()
-				return NONE
+				if len(args) > 2 {
+					return newTypedError("TypeError", "acquire() takes at most 2 arguments (%d given)", len(args))
+				}
+				blocking, seconds := true, -1.0
+				if len(args) > 0 {
+					blocking = isTruthy(args[0])
+				}
+				if len(args) > 1 {
+					switch t := unwrapPrimitive(args[1]).(type) {
+					case *object.Integer:
+						seconds = float64(t.Value)
+					case *object.Float:
+						seconds = t.Value
+					default:
+						return newTypedError("TypeError", "acquire() timeout must be a number, not '%s'", getObjectTypeString(args[1]))
+					}
+					if !blocking && seconds != -1 {
+						return newTypedError("ValueError", "can't specify a timeout for a non-blocking call")
+					}
+					if seconds < 0 && seconds != -1 {
+						return newTypedError("ValueError", "timeout value must be a non-negative number")
+					}
+				}
+				wait := time.Duration(seconds * float64(time.Second))
+				if !blocking {
+					wait = 0
+				}
+				return nativeBoolToBooleanObject(lk.Acquire(wait))
+			}}
+		case "locked":
+			return &object.Builtin{Fn: func(args ...object.Object) object.Object {
+				return nativeBoolToBooleanObject(lk.Locked())
 			}}
 		case "release":
 			return &object.Builtin{Fn: func(args ...object.Object) object.Object {
 				if !lk.Release() {
-					return newError("release of unlocked Lock")
+					return newTypedError("RuntimeError", "release of unlocked Lock")
 				}
 				return NONE
 			}}
@@ -2569,7 +2495,7 @@ func evalDotExpression(
 
 	instance, ok := leftObj.(*object.Instance)
 	if !ok {
-		return newErrorWithTrace("type error: %s is not an instance or namespace", node, ctx, getObjectTypeString(leftObj))
+		return newClassedError("TypeError", "type error: %s is not an instance or namespace", node, ctx, getObjectTypeString(leftObj))
 	}
 
 	fieldOrMethodName := node.Right.Value
@@ -2596,7 +2522,7 @@ func evalDotExpression(
 	}
 
 	if method.IsProtected && !sameOrSubclass(env, instance.Grimoire) {
-		return newErrorWithTrace("protected method '%s' not accessible here",
+		return newClassedError("AttributeError", "protected method '%s' not accessible here",
 			node, ctx, fieldOrMethodName)
 	}
 
@@ -2671,7 +2597,7 @@ func evalHashLiteral(
 		unwrappedKey := unwrapPrimitive(key)
 		hashKey, ok := unwrappedKey.(object.Hashable)
 		if !ok {
-			return newErrorWithTrace("unusable as hash key: %s", node, ctx, unwrappedKey.Type())
+			return newClassedError("TypeError", "unusable as hash key: %s", node, ctx, unwrappedKey.Type())
 		}
 		value := Eval(node.Pairs[keyNode], env, ctx)
 		if isError(value) {
@@ -2701,6 +2627,20 @@ func evalIndexExpression(left, index object.Object, node ast.Node, ctx *CallCont
 	unwrappedIndex := unwrapPrimitive(index)
 
 	switch {
+	case unwrappedLeft.Type() == object.RANGE_OBJ:
+		r := unwrappedLeft.(*object.Range)
+		i, ok := unwrappedIndex.(*object.Integer)
+		if !ok {
+			return newClassedError("TypeError", "range indices must be integers, not %s", node, ctx, getObjectTypeString(index))
+		}
+		n, k := r.Len(), i.Value
+		if k < 0 {
+			k += n
+		}
+		if k < 0 || k >= n {
+			return newClassedError("IndexError", "range object index out of range", node, ctx)
+		}
+		return object.NewInteger(r.At(k))
 	case unwrappedLeft.Type() == object.TUPLE_OBJ:
 		return evalTupleIndexExpression(unwrappedLeft, unwrappedIndex, node, ctx)
 	case unwrappedLeft.Type() == object.ARRAY_OBJ && unwrappedIndex.Type() == object.INTEGER_OBJ:
@@ -2749,9 +2689,9 @@ func evalIndexExpression(left, index object.Object, node ast.Node, ctx *CallCont
 				return wrapPrimitive(result, currentEnv, ctx)
 			}
 		}
-		return newErrorWithTrace("invalid instance for indexing: %s", node, ctx, left.Type())
+		return newClassedError("TypeError", "invalid instance for indexing: %s", node, ctx, left.Type())
 	default:
-		return newErrorWithTrace("index operator not supported: %s", node, ctx, left.Type())
+		return newClassedError("TypeError", "index operator not supported: %s", node, ctx, left.Type())
 	}
 }
 
@@ -2762,12 +2702,12 @@ func evalTupleIndexExpression(
 ) object.Object {
 	tupleObj, ok := tuple.(*object.Tuple)
 	if !ok {
-		return newErrorWithTrace("not a tuple: %s", node, ctx, tuple.Type())
+		return newClassedError("TypeError", "not a tuple: %s", node, ctx, tuple.Type())
 	}
 
 	indexObj, ok := index.(*object.Integer)
 	if !ok {
-		return newErrorWithTrace("tuple index must be INTEGER, got %s", node, ctx, index.Type())
+		return newClassedError("TypeError", "tuple index must be INTEGER, got %s", node, ctx, index.Type())
 	}
 	idx := int(indexObj.Value)
 
@@ -2796,13 +2736,13 @@ func evalHashIndexExpression(
 ) object.Object {
 	hashObject, ok := hash.(*object.Hash)
 	if !ok {
-		return newErrorWithTrace("not a hash: %s", node, ctx, hash.Type())
+		return newClassedError("TypeError", "not a hash: %s", node, ctx, hash.Type())
 	}
 	// Unwrap primitives that may have been wrapped in Instance objects
 	unwrappedIndex := unwrapPrimitive(index)
 	key, ok := unwrappedIndex.(object.Hashable)
 	if !ok {
-		return newErrorWithTrace("unusable as hash key: %s", node, ctx, unwrappedIndex.Type())
+		return newClassedError("TypeError", "unusable as hash key: %s", node, ctx, unwrappedIndex.Type())
 	}
 	pair, ok := hashObject.Pairs[key.HashKey()]
 	if !ok {
@@ -2819,12 +2759,12 @@ func evalArrayIndexExpression(
 ) object.Object {
 	arrayObject, ok := array.(*object.Array)
 	if !ok {
-		return newErrorWithTrace("index operation not supported on %s", node, ctx, array.Type())
+		return newClassedError("TypeError", "index operation not supported on %s", node, ctx, array.Type())
 	}
 
 	intIndex, ok := index.(*object.Integer)
 	if !ok {
-		return newErrorWithTrace("array index must be INTEGER, got %s", node, ctx, index.Type())
+		return newClassedError("TypeError", "array index must be INTEGER, got %s", node, ctx, index.Type())
 	}
 
 	idx := intIndex.Value
@@ -2854,12 +2794,12 @@ func evalStringIndexExpression(
 ) object.Object {
 	stringObj, ok := str.(*object.String)
 	if !ok {
-		return newErrorWithTrace("index operation not supported on %s", node, ctx, str.Type())
+		return newClassedError("TypeError", "index operation not supported on %s", node, ctx, str.Type())
 	}
 
 	intIndex, ok := index.(*object.Integer)
 	if !ok {
-		return newErrorWithTrace("string index must be INTEGER, got %s", node, ctx, index.Type())
+		return newClassedError("TypeError", "string index must be INTEGER, got %s", node, ctx, index.Type())
 	}
 
 	strLen := int64(stringObj.Len())
@@ -3062,7 +3002,7 @@ func evalPrefixExpression(
 	case "~":
 		intOperand, ok := unwrapPrimitive(right).(*object.Integer)
 		if !ok {
-			return newErrorWithTrace("unsupported operand type for ~: %s", node, ctx, right.Type())
+			return newClassedError("TypeError", "unsupported operand type for ~: %s", node, ctx, right.Type())
 		}
 		return object.NewInteger(^intOperand.Value)
 	case "-":
@@ -3134,29 +3074,19 @@ func evalInfixExpression(
 	case unwrappedLeft.Type() == object.STRING_OBJ && unwrappedRight.Type() == object.INTEGER_OBJ:
 		// String multiplication: "hello" * 3
 		if operator == "*" {
-			strVal := unwrappedLeft.(*object.String).Value
-			count := unwrappedRight.(*object.Integer).Value
-			if count < 0 {
-				return newErrorWithTrace("string multiplication count cannot be negative", node, ctx)
-			}
-			result := strings.Repeat(strVal, int(count))
-			primitive := &object.String{Value: result}
-			return wrapPrimitive(primitive, env, ctx)
+			return repeatSequence(unwrappedLeft, unwrappedRight.(*object.Integer).Value, node, ctx, env)
 		}
 		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft.Type() == object.INTEGER_OBJ && unwrappedRight.Type() == object.STRING_OBJ:
 		// Integer * string: 3 * "hello"
 		if operator == "*" {
-			count := unwrappedLeft.(*object.Integer).Value
-			strVal := unwrappedRight.(*object.String).Value
-			if count < 0 {
-				return newErrorWithTrace("string multiplication count cannot be negative", node, ctx)
-			}
-			result := strings.Repeat(strVal, int(count))
-			primitive := &object.String{Value: result}
-			return wrapPrimitive(primitive, env, ctx)
+			return repeatSequence(unwrappedRight, unwrappedLeft.(*object.Integer).Value, node, ctx, env)
 		}
 		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
+	case operator == "*" && unwrappedLeft.Type() == object.TUPLE_OBJ && unwrappedRight.Type() == object.INTEGER_OBJ:
+		return repeatSequence(unwrappedLeft, unwrappedRight.(*object.Integer).Value, node, ctx, env)
+	case operator == "*" && unwrappedLeft.Type() == object.INTEGER_OBJ && unwrappedRight.Type() == object.TUPLE_OBJ:
+		return repeatSequence(unwrappedRight, unwrappedLeft.(*object.Integer).Value, node, ctx, env)
 	case unwrappedLeft == object.NONE && unwrappedRight == object.NONE:
 		return nativeBoolToBooleanObject(operator == "==")
 	case unwrappedLeft.Type() == object.ARRAY_OBJ && unwrappedRight.Type() == object.ARRAY_OBJ:
@@ -3172,39 +3102,13 @@ func evalInfixExpression(
 	case unwrappedLeft.Type() == object.ARRAY_OBJ && unwrappedRight.Type() == object.INTEGER_OBJ:
 		// Array multiplication: [1, 2] * 3
 		if operator == "*" {
-			leftArr := unwrappedLeft.(*object.Array)
-			count := unwrappedRight.(*object.Integer).Value
-			if count < 0 {
-				return newErrorWithTrace("array multiplication count cannot be negative", node, ctx)
-			}
-
-			totalElements := len(leftArr.Elements) * int(count)
-			result := make([]object.Object, totalElements)
-
-			for i := 0; i < int(count); i++ {
-				copy(result[i*len(leftArr.Elements):], leftArr.Elements)
-			}
-
-			return &object.Array{Elements: result}
+			return repeatSequence(unwrappedLeft, unwrappedRight.(*object.Integer).Value, node, ctx, env)
 		}
 		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft.Type() == object.INTEGER_OBJ && unwrappedRight.Type() == object.ARRAY_OBJ:
 		// Integer * array: 3 * [1, 2]
 		if operator == "*" {
-			count := unwrappedLeft.(*object.Integer).Value
-			rightArr := unwrappedRight.(*object.Array)
-			if count < 0 {
-				return newErrorWithTrace("array multiplication count cannot be negative", node, ctx)
-			}
-
-			totalElements := len(rightArr.Elements) * int(count)
-			result := make([]object.Object, totalElements)
-
-			for i := 0; i < int(count); i++ {
-				copy(result[i*len(rightArr.Elements):], rightArr.Elements)
-			}
-
-			return &object.Array{Elements: result}
+			return repeatSequence(unwrappedRight, unwrappedLeft.(*object.Integer).Value, node, ctx, env)
 		}
 		return newClassedError("TypeError", "unsupported operation: %s %s %s", node, ctx, unwrappedLeft.Type(), operator, unwrappedRight.Type())
 	case unwrappedLeft == object.NONE || unwrappedRight == object.NONE:
@@ -3213,7 +3117,7 @@ func evalInfixExpression(
 		} else if operator == "!=" {
 			return nativeBoolToBooleanObject(true)
 		}
-		return newErrorWithTrace("operation not supported with None: %s", node, ctx, operator)
+		return newClassedError("TypeError", "operation not supported with None: %s", node, ctx, operator)
 	case left.Type() == object.INSTANCE_OBJ && right.Type() == object.INSTANCE_OBJ:
 		// Handle instance operations specially
 		leftInstance := left.(*object.Instance)
@@ -3482,7 +3386,7 @@ func stepVariable(
 	cur, _ := env.Get(ident.Value)
 	old, ok := unwrapPrimitive(cur).(*object.Integer)
 	if !ok {
-		return nil, newErrorWithTrace("%s '%s' operator requires an integer variable '%s'",
+		return nil, newClassedError("TypeError", "%s '%s' operator requires an integer variable '%s'",
 			node, ctx, form, operator, ident.Value)
 	}
 	delta := int64(1)
@@ -3593,7 +3497,7 @@ func evalIntegerInfixExpression(
 		return nativeBoolToBooleanObject(a != b)
 	case "<<":
 		if b < 0 {
-			return newErrorWithTrace("negative shift count", node, ctx)
+			return newClassedError("ValueError", "negative shift count", node, ctx)
 		}
 		if a == 0 {
 			return object.NewInteger(0)
@@ -3604,7 +3508,7 @@ func evalIntegerInfixExpression(
 		return object.NewInteger(a << b)
 	case ">>":
 		if b < 0 {
-			return newErrorWithTrace("negative shift count", node, ctx)
+			return newClassedError("ValueError", "negative shift count", node, ctx)
 		}
 		if b >= 63 {
 			if a < 0 {
@@ -3620,7 +3524,7 @@ func evalIntegerInfixExpression(
 	case "|":
 		return object.NewInteger(a | b)
 	case "in", "not in":
-		return newErrorWithTrace("'in' operator not supported for INTEGER", node, ctx)
+		return newClassedError("TypeError", "'in' operator not supported for INTEGER", node, ctx)
 	default:
 		return newClassedError("TypeError", "unknown operator: %s %s %s", node, ctx, left.Type(), operator, right.Type())
 	}
@@ -3685,6 +3589,13 @@ func valuesEqual(a, b object.Object) bool {
 		return toFloat(a) == toFloat(b)
 	}
 	switch x := a.(type) {
+	case *object.Range: // equal when they produce the same items
+		y, ok := b.(*object.Range)
+		if !ok || x.Len() != y.Len() {
+			return false
+		}
+		n := x.Len()
+		return n == 0 || x.Start == y.Start && (n == 1 || x.Step == y.Step)
 	case *object.String:
 		y, ok := b.(*object.String)
 		return ok && x.Value == y.Value
@@ -3758,11 +3669,11 @@ func evalCompoundAssignment(
 	case *ast.DotExpression:
 		inst, ok := Eval(target.Left, env, ctx).(*object.Instance)
 		if !ok {
-			return newErrorWithTrace("cannot assign attribute on non-instance", node, ctx)
+			return newClassedError("AttributeError", "cannot assign attribute on non-instance", node, ctx)
 		}
 		cur, ok := inst.Env.GetLocal(target.Right.Value)
 		if !ok {
-			return newErrorWithTrace("undefined attribute: %s", node, ctx, target.Right.Value)
+			return newClassedError("AttributeError", "undefined attribute: %s", node, ctx, target.Right.Value)
 		}
 		newVal := apply(cur)
 		if isError(newVal) {
@@ -3843,13 +3754,16 @@ func evalIfExpression(
 	return NONE
 }
 
+// isError reports whether obj is an error that is propagating. It runs on
+// nearly every value the interpreter produces, so it is one type switch.
 func isError(obj object.Object) bool {
-	if obj == nil {
-		return false
+	switch e := obj.(type) {
+	case *object.Error, *object.ErrorWithTrace:
+		return true
+	case *object.EnhancedError:
+		return e.ErrorType == object.ERROR_OBJ || e.ErrorType == object.CUSTOM_ERROR_OBJ
 	}
-	return obj.Type() == object.ERROR_OBJ ||
-		obj.Type() == object.CUSTOM_ERROR_OBJ ||
-		isErrorWithTrace(obj)
+	return false
 }
 
 // isStopIterationError reports whether an iterator's next() signalled the end,
@@ -3969,10 +3883,10 @@ func iterate(v object.Object, node ast.Node, env *object.Environment, ctx *CallC
 			}
 			iterator, ok := it.(*object.Instance)
 			if !ok {
-				return newErrorWithTrace("iter() must return an iterator instance, got %s", node, ctx, getObjectTypeString(it))
+				return newClassedError("TypeError", "iter() must return an iterator instance, got %s", node, ctx, getObjectTypeString(it))
 			}
 			if _, has := iterator.Grimoire.Methods["next"]; !has {
-				return newErrorWithTrace("iterator %s has no next() method", node, ctx, iterator.Grimoire.Name)
+				return newClassedError("TypeError", "iterator %s has no next() method", node, ctx, iterator.Grimoire.Name)
 			}
 			for {
 				item := evalGrimoireMethodCall(iterator, "next", nil, env, ctx)
@@ -3994,6 +3908,13 @@ func iterate(v object.Object, node ast.Node, env *object.Environment, ctx *CallC
 
 	var items []object.Object
 	switch c := v.(type) {
+	case *object.Range:
+		for i, n := int64(0), c.Len(); i < n; i++ { // by index: no overflow at the int64 limits
+			if !yield(object.NewInteger(c.At(i))) {
+				return nil
+			}
+		}
+		return nil
 	case *object.Array:
 		items = c.Elements
 	case *object.Tuple:
@@ -4023,34 +3944,7 @@ func iterate(v object.Object, node ast.Node, env *object.Environment, ctx *CallC
 // bindLoopVariable assigns one loop item to the loop target, unpacking
 // tuple targets. ".." discards a value.
 func bindLoopVariable(target ast.Expression, item object.Object, env *object.Environment, node ast.Node, ctx *CallContext) object.Object {
-	switch t := target.(type) {
-	case *ast.Identifier:
-		if t.Value != ".." {
-			env.SetWithGlobalCheck(t.Value, item)
-		}
-		return nil
-	case *ast.TupleLiteral:
-		var values []object.Object
-		switch it := unwrapPrimitive(item).(type) {
-		case *object.Tuple:
-			values = it.Elements
-		case *object.Array:
-			values = it.Elements
-		default:
-			return newErrorWithTrace("cannot unpack non-iterable %s", node, ctx, getObjectTypeString(item))
-		}
-		if len(t.Elements) != len(values) {
-			return newErrorWithTrace("cannot unpack %d values into %d names", node, ctx, len(values), len(t.Elements))
-		}
-		for i, el := range t.Elements {
-			if err := bindLoopVariable(el, values[i], env, node, ctx); err != nil {
-				return err
-			}
-		}
-		return nil
-	default:
-		return newErrorWithTrace("invalid loop target: %s", node, ctx, target.String())
-	}
+	return assignTo(target, item, nil, node, env, ctx)
 }
 
 // evalInOperator handles "in" operator for membership testing across different container types
@@ -4060,13 +3954,23 @@ func evalInOperator(
 	ctx *CallContext,
 ) object.Object {
 	switch container := right.(type) {
+	case *object.Range:
+		switch v := unwrapPrimitive(left).(type) {
+		case *object.Integer:
+			return nativeBoolToBooleanObject(container.Contains(v.Value))
+		case *object.Float:
+			return nativeBoolToBooleanObject(v.Value == math.Trunc(v.Value) && math.Abs(v.Value) < 1<<63 && container.Contains(int64(v.Value)))
+		case *object.Boolean:
+			return nativeBoolToBooleanObject(container.Contains(boolToInt(v.Value).Value))
+		}
+		return FALSE
 	case *object.String:
 		// Check if left is a substring or character in the string
 		if leftStr, ok := left.(*object.String); ok {
 			contains := strings.Contains(container.Value, leftStr.Value)
 			return nativeBoolToBooleanObject(contains)
 		}
-		return newErrorWithTrace("'in' operator with string requires string on left side, got %s", node, ctx, left.Type())
+		return newClassedError("TypeError", "'in' operator with string requires string on left side, got %s", node, ctx, left.Type())
 
 	case *object.Array:
 		for _, elem := range container.Elements {
@@ -4088,7 +3992,7 @@ func evalInOperator(
 		// Check if key exists in hash
 		hashKey, ok := left.(object.Hashable)
 		if !ok {
-			return newErrorWithTrace("unusable as hash key: %T", node, ctx, left)
+			return newClassedError("TypeError", "unusable as hash key: %T", node, ctx, left)
 		}
 		_, exists := container.Pairs[hashKey.HashKey()]
 		return nativeBoolToBooleanObject(exists)
@@ -4102,7 +4006,7 @@ func evalInOperator(
 						contains := strings.Contains(str.Value, leftStr.Value)
 						return nativeBoolToBooleanObject(contains)
 					}
-					return newErrorWithTrace("'in' operator with string requires string on left side, got %s", node, ctx, left.Type())
+					return newClassedError("TypeError", "'in' operator with string requires string on left side, got %s", node, ctx, left.Type())
 				}
 			}
 		} else if container.Grimoire.Name == "Array" {
@@ -4117,10 +4021,10 @@ func evalInOperator(
 				}
 			}
 		}
-		return newErrorWithTrace("'in' operator not supported for %s instance", node, ctx, container.Grimoire.Name)
+		return newClassedError("TypeError", "'in' operator not supported for %s instance", node, ctx, container.Grimoire.Name)
 
 	default:
-		return newErrorWithTrace("'in' operator not supported for %s", node, ctx, right.Type())
+		return newClassedError("TypeError", "'in' operator not supported for %s", node, ctx, right.Type())
 	}
 }
 
@@ -4280,7 +4184,7 @@ func resolveSimpleName(importPath string, searchPaths []string, currentDir strin
 		}
 	}
 
-	return "", fmt.Errorf("import not found: %s", importPath)
+	return "", fmt.Errorf("no module named '%s'", importPath)
 }
 
 // getUserCarrionPackages returns the user-specific Carrion packages directory
@@ -4346,7 +4250,7 @@ func evalImportStatement(
 	// Resolve the import path to an actual file
 	resolvedPath, err := resolveImportPath(importPath, sourceFile)
 	if err != nil {
-		return newErrorWithTrace("could not resolve import: %s", node, ctx, err)
+		return newClassedError("ModuleNotFoundError", "%s", node, ctx, err)
 	}
 
 	// Check if file has already been parsed/evaluated
@@ -4365,7 +4269,7 @@ func evalImportStatement(
 		// First time importing this file, parse and evaluate it
 		fileContent, err := os.ReadFile(resolvedPath)
 		if err != nil {
-			return newErrorWithTrace("could not read import file: %s", node, ctx, err)
+			return newClassedError("ImportError", "could not read import file: %s", node, ctx, err)
 		}
 
 		l := lexer.NewWithFilename(string(fileContent), resolvedPath)
@@ -4408,7 +4312,7 @@ func evalImportStatement(
 		itemName := node.ClassName.Value
 		val, exists := importEnv.Get(itemName)
 		if !exists {
-			return newErrorWithTrace("'%s' not found in module '%s'",
+			return newClassedError("ImportError", "'%s' not found in module '%s'",
 				node, ctx, itemName, importPath)
 		}
 		// Allow importing grimoires, functions, or any other defined object
@@ -4583,7 +4487,7 @@ func evalGrimoireImport(
 	}
 
 	if foundGrimoire == nil {
-		return newErrorWithTrace("grimoire '%s' not found in any available module",
+		return newClassedError("ImportError", "grimoire '%s' not found in any available module",
 			node, ctx, grimoireName)
 	}
 
@@ -4942,7 +4846,9 @@ func getConversionHint(fromType, toType object.ObjectType) string {
 func getObjectTypeString(obj object.Object) string {
 	switch o := obj.(type) {
 	case *object.Instance:
-		// For instances, return the grimoire name (which is the type)
+		if o.Grimoire == nil {
+			return "instance"
+		}
 		return o.Grimoire.Name
 	case *object.Integer:
 		return "Integer"
@@ -4964,8 +4870,14 @@ func getObjectTypeString(obj object.Object) string {
 		return "None"
 	case *object.Lock:
 		return "Lock"
+	case *object.Range:
+		return "Range"
+	case *object.Time:
+		return "Time"
+	case *object.Duration:
+		return "Duration"
 	default:
-		return "Unknown"
+		return string(obj.Type())
 	}
 }
 
@@ -5106,11 +5018,11 @@ func evalConvergeStatement(
 		for _, nameExpr := range node.Names {
 			nameIdent, ok := nameExpr.(*ast.Identifier)
 			if !ok {
-				return newErrorWithTrace("converge expects goroutine names", node, ctx)
+				return newClassedError("TypeError", "converge expects goroutine names", node, ctx)
 			}
 			g, exists := globalGoroutineManager.GetNamedGoroutine(nameIdent.Value)
 			if !exists {
-				return newErrorWithTrace("goroutine '%s' not found", node, ctx, nameIdent.Value)
+				return newClassedError("NameError", "goroutine '%s' not found", node, ctx, nameIdent.Value)
 			}
 			wait(g)
 			globalGoroutineManager.RemoveAndCleanupNamed(nameIdent.Value)
@@ -5160,6 +5072,8 @@ func isTruthy(obj object.Object) bool {
 		return len(obj.Elements) > 0
 	case *object.Hash:
 		return len(obj.Pairs) > 0
+	case *object.Range:
+		return obj.Len() > 0
 	case *object.None:
 		return false
 	case *object.Instance:
@@ -5178,16 +5092,16 @@ func hashMethod(h *object.Hash, name string) object.Object {
 	arity := func(args []object.Object, lo, hi int) object.Object {
 		if len(args) < lo || len(args) > hi {
 			if lo == hi {
-				return newError("dict.%s() takes %d argument%s, got %d", name, lo, plural(lo), len(args))
+				return newTypedError("TypeError", "dict.%s() takes %d argument%s, got %d", name, lo, plural(lo), len(args))
 			}
-			return newError("dict.%s() takes %d to %d arguments, got %d", name, lo, hi, len(args))
+			return newTypedError("TypeError", "dict.%s() takes %d to %d arguments, got %d", name, lo, hi, len(args))
 		}
 		return nil
 	}
 	key := func(k object.Object) (object.HashKey, object.Object) {
 		hk, ok := unwrapPrimitive(k).(object.Hashable)
 		if !ok {
-			return object.HashKey{}, newError("unhashable type: %s", getObjectTypeString(k))
+			return object.HashKey{}, newTypedError("TypeError", "unhashable type: %s", getObjectTypeString(k))
 		}
 		return hk.HashKey(), nil
 	}
@@ -5245,7 +5159,7 @@ func hashMethod(h *object.Hash, name string) object.Object {
 			if len(args) == 2 {
 				return args[1]
 			}
-			return newError("KeyError: %s", object.Repr(args[0]))
+			return newTypedError("KeyError", "KeyError: %s", object.Repr(args[0]))
 		}
 	case "update":
 		fn = func(args ...object.Object) object.Object {
@@ -5254,7 +5168,7 @@ func hashMethod(h *object.Hash, name string) object.Object {
 			}
 			other, ok := args[0].(*object.Hash)
 			if !ok {
-				return newError("dict.update() expects a dict, got %s", getObjectTypeString(args[0]))
+				return newTypedError("TypeError", "dict.update() expects a dict, got %s", getObjectTypeString(args[0]))
 			}
 			for _, p := range other.OrderedPairs() {
 				hk, _ := key(p.Key)
@@ -5389,11 +5303,11 @@ func sliceIndices(n int, start, end, step object.Object) ([]int, string) {
 // truthReduce implements any() (stopAt true) and all() (stopAt false).
 func truthReduce(name string, stopAt bool, args []object.Object) object.Object {
 	if len(args) != 1 {
-		return newError("%s() takes exactly one argument (%d given)", name, len(args))
+		return newTypedError("TypeError", "%s() takes exactly one argument (%d given)", name, len(args))
 	}
 	items, ok := iterableItems(args[0])
 	if !ok {
-		return newError("'%s' object is not iterable", getObjectTypeString(args[0]))
+		return newTypedError("TypeError", "'%s' object is not iterable", getObjectTypeString(args[0]))
 	}
 	for _, item := range items {
 		if isTruthy(item) == stopAt {
@@ -5411,4 +5325,142 @@ func newClassedError(class, format string, node ast.Node, ctx *CallContext, args
 		et.CustomDetails["errorType"] = &object.String{Value: class}
 	}
 	return err
+}
+
+// assertionError builds the AssertionError a failed check() raises; kv are
+// detail name/value pairs shown in the error report.
+func assertionError(message string, node ast.Node, ctx *CallContext, kv ...any) object.Object {
+	details := map[string]object.Object{"errorType": &object.String{Value: "AssertionError"}}
+	for i := 0; i+1 < len(kv); i += 2 {
+		details[kv[i].(string)] = kv[i+1].(object.Object)
+	}
+	return newCustomErrorWithTrace("AssertionError", message, node, ctx, details)
+}
+
+// builtinInt implements int(): Python's rules for strings (surrounding whitespace
+// allowed), floats (truncated toward zero) and booleans.
+func builtinInt(args ...object.Object) object.Object {
+	if len(args) != 1 {
+		return newTypedError("TypeError", "int() takes exactly one argument (%d given)", len(args))
+	}
+	switch v := unwrapPrimitive(args[0]).(type) {
+	case *object.Integer:
+		return v
+	case *object.Boolean:
+		return boolToInt(v.Value)
+	case *object.Float:
+		if math.IsNaN(v.Value) {
+			return newTypedError("ValueError", "cannot convert float NaN to integer")
+		}
+		if v.Value >= math.MaxInt64 || v.Value < math.MinInt64 { // also catches ±Inf
+			return newTypedError("OverflowError", "integer overflow: %s does not fit in an integer", object.Repr(v))
+		}
+		return object.NewInteger(int64(v.Value))
+	case *object.String:
+		n, err := strconv.ParseInt(strings.TrimSpace(v.Value), 10, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			return newTypedError("OverflowError", "integer overflow: %s does not fit in an integer", object.Repr(v))
+		}
+		if err != nil {
+			return newTypedError("ValueError", "invalid literal for int() with base 10: %s", object.Repr(v))
+		}
+		return object.NewInteger(n)
+	}
+	return newTypedError("TypeError", "int() argument must be a string or a number, not '%s'", getObjectTypeString(args[0]))
+}
+
+// builtinFloat implements float() with Python's rules: whitespace allowed, "inf"
+// and "nan" accepted, out-of-range literals become infinity.
+func builtinFloat(args ...object.Object) object.Object {
+	if len(args) != 1 {
+		return newTypedError("TypeError", "float() takes exactly one argument (%d given)", len(args))
+	}
+	switch v := unwrapPrimitive(args[0]).(type) {
+	case *object.Float:
+		return v
+	case *object.Integer:
+		return &object.Float{Value: float64(v.Value)}
+	case *object.Boolean:
+		return &object.Float{Value: float64(boolToInt(v.Value).Value)}
+	case *object.String:
+		f, err := strconv.ParseFloat(strings.TrimSpace(v.Value), 64)
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
+			return newTypedError("ValueError", "could not convert string to float: %s", object.Repr(v))
+		}
+		return &object.Float{Value: f}
+	}
+	return newTypedError("TypeError", "float() argument must be a string or a number, not '%s'", getObjectTypeString(args[0]))
+}
+
+func boolToInt(b bool) *object.Integer {
+	if b {
+		return object.NewInteger(1)
+	}
+	return object.NewInteger(0)
+}
+
+// maxRepeatSize caps seq * n (bytes for strings, elements otherwise): past it
+// the program is asking for gigabytes, so it gets an error, not an OOM kill.
+const maxRepeatSize = 1 << 28
+
+// repeatSequence implements seq * n and n * seq for strings, arrays and
+// tuples. A count below one gives an empty sequence, as in Python.
+func repeatSequence(seq object.Object, n int64, node ast.Node, ctx *CallContext, env *object.Environment) object.Object {
+	n = max(n, 0)
+	var size int64
+	switch s := seq.(type) {
+	case *object.String:
+		size = int64(len(s.Value))
+	case *object.Array:
+		size = int64(len(s.Elements))
+	case *object.Tuple:
+		size = int64(len(s.Elements))
+	}
+	if size > 0 && n > maxRepeatSize/size {
+		return newClassedError("OverflowError", "repeated sequence would have %d x %d items, more than the limit of %d",
+			node, ctx, size, n, int64(maxRepeatSize))
+	}
+	switch s := seq.(type) {
+	case *object.String:
+		return wrapPrimitive(&object.String{Value: strings.Repeat(s.Value, int(n))}, env, ctx)
+	case *object.Array:
+		return &object.Array{Elements: slices.Repeat(s.Elements, int(n))}
+	default:
+		return &object.Tuple{Elements: slices.Repeat(seq.(*object.Tuple).Elements, int(n))}
+	}
+}
+
+// blockContexts name the contexts that blocks push. They are not function
+// activations, so tracebacks leave them out.
+var blockContexts = map[string]bool{
+	"attempt": true, "ensnare": true, "resolve": true, "autoclose": true, "case": true, "default_case": true,
+	"if_block": true, "otherwise_block": true, "else_block": true, "while_loop": true, "for_loop": true,
+	"import_search": true,
+}
+
+// traceback lists the active functions, innermost first, each at the line it
+// is executing, as Python prints them: the innermost at the error, each
+// caller at the call it is waiting on.
+func traceback(at object.SourcePosition, ctx *CallContext) []object.StackTraceEntry {
+	var stack []object.StackTraceEntry
+	known := true // whether at is the current line of the next activation
+	for c := ctx; c != nil; c = c.Parent {
+		switch {
+		case c.Node == nil || blockContexts[c.FunctionName]:
+			continue
+		case c.callSite:
+			at, known = getSourcePosition(c.Node), true
+			continue
+		}
+		pos := at
+		if !known {
+			pos = getSourcePosition(c.Node)
+		}
+		if pos.Filename == "unknown" || pos.Filename == "" {
+			pos.Filename = c.SourceFile // a line without a file still belongs to this one
+		}
+		stack = append(stack, object.StackTraceEntry{FunctionName: c.FunctionName, Position: pos})
+		known = false
+	}
+	return stack
 }

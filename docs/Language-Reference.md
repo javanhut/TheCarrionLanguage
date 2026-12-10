@@ -261,6 +261,10 @@ values count from the end, and out-of-range bounds are clamped.
 A step of `0` is an error. Indexing a map with a missing key raises
 `KeyError`; use `m.get(key, default)` when a key may be absent.
 
+`seq * n` repeats a string, array or tuple; a count below one gives an empty
+one. Assignment unpacks any iterable into names, attributes, indexes or
+nested tuples: `self.x, self.y = x, y`, `a, (b, c) = 1, "bc"`.
+
 ### Bitwise Operators
 | Operator | Description | Example |
 |----------|-------------|---------|
@@ -449,6 +453,22 @@ autoclose open("data.txt", "r") as file:
     print(content)
 ```
 
+## Coming from Python
+
+Most Python code reads the same in Carrion. These keywords differ, and the
+parser names the Carrion form when it sees the Python one:
+
+| Python | Carrion |
+|--------|---------|
+| `def f(x):` | `spell f(x):` |
+| `class A(B):` | `grim A(B):` |
+| `lambda x: x` | `spell (x): return x` |
+| `try:` / `except E as e:` / `finally:` | `attempt:` / `ensnare (E) as e:` / `resolve:` |
+| `elif` | `otherwise` |
+| `break` / `continue` / `pass` | `stop` / `skip` / `ignore` |
+| `assert cond, msg` | `check(cond, msg)` |
+| `with x as y:` | `autoclose x as y:` |
+
 ## Functions (Spells)
 
 ### Function Definition
@@ -456,6 +476,19 @@ autoclose open("data.txt", "r") as file:
 spell function_name(parameters):
     # function body
     return value  # optional
+```
+
+### Anonymous Spells
+`spell (params): body` is an expression, Carrion's `lambda`. Inside brackets
+the body is one statement; on the right of an assignment it may be a block.
+```python
+double = spell (x): return x * 2
+server.add_route("GET", "/hello", spell (request):
+    return http_response(200, "Hello!", {"Content-Type": "text/plain"})
+)
+handler = spell (request, greeting = "hi"):
+    name = request["name"]
+    return greeting + " " + name
 ```
 
 ### Parameters

@@ -29,6 +29,25 @@ ensnare:
 print(f"Result: {result}")
 ```
 
+### Built-in Error Classes
+The interpreter raises these, and `ensnare (Class)` also catches subclasses:
+
+| Class | Raised for |
+|-------|-----------|
+| `ZeroDivisionError` | `/`, `//` or `%` by zero |
+| `TypeError` | an operation on the wrong type, a bad call signature |
+| `ValueError` | the right type with a bad value: `int("abc")`, unpacking the wrong count |
+| `IndexError` / `KeyError` | an index out of range / a missing map key |
+| `NameError` / `AttributeError` | an undefined name / attribute |
+| `OverflowError` | integer overflow, a repetition too large to build |
+| `RecursionError` | calls nested too deeply |
+| `AssertionError` | a failed `check()` |
+| `OSError` | a failed file or system call; subclasses `FileNotFoundError`, `PermissionError`, `FileExistsError` |
+| `ImportError` | an import that cannot load; subclass `ModuleNotFoundError` |
+| `EOFError` | `input()` with no input left |
+
+`ensnare (BaseError)` and a bare `ensnare` catch everything.
+
 ### Multiple Exception Types
 ```python
 attempt:

@@ -105,12 +105,17 @@ age = int(input("Enter your age: "))
 ## Mathematical Functions
 
 ### `range(start, stop, step=1)`
-Generates a sequence of numbers. Can be called with 1, 2, or 3 arguments.
+Returns a lazy sequence of integers, like Python's: items are computed as a
+loop asks for them, so `for i in range(10**12)` costs nothing until it runs.
+`len`, indexing, `in` (constant time) and unpacking work on it directly;
+`list()` turns it into an Array.
 ```python
-range(5)         # → [0, 1, 2, 3, 4]
-range(2, 8)      # → [2, 3, 4, 5, 6, 7]
-range(0, 10, 2)  # → [0, 2, 4, 6, 8]
-range(10, 0, -1) # → [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+list(range(5))         # → [0, 1, 2, 3, 4]
+list(range(2, 8))      # → [2, 3, 4, 5, 6, 7]
+list(range(0, 10, 2))  # → [0, 2, 4, 6, 8]
+list(range(10, 0, -1)) # → [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+range(0, 10, 2)[-1]    # → 8
+7 in range(1, 10, 2)   # → True
 ```
 
 ### `max(*args)` / `min(*args)`
@@ -168,7 +173,10 @@ Returns an Array of tuples pairing up items, stopping at the shortest input: `zi
 Returns the items in reverse order as an Array: `reversed("ab")` → `["b", "a"]`.
 
 ### `Lock()`
-Returns a lock with `acquire()` and `release()`. `autoclose lock:` holds it for a block. See [Concurrency](Concurrency.md).
+Returns a lock, as Python's `threading.Lock`: `acquire(blocking=True, timeout=-1)` returns whether it took the lock, `release()` frees it (an error if it is not held) and `locked()` reports its state. `autoclose lock:` holds it for a block. See [Concurrency](Concurrency.md).
+
+### `repr(value)`
+The printable form of a value, as shown inside collections: `repr("it's")` → `"it's"`, `repr("a\tb")` → `'a\tb'`.
 
 ### `enumerate(array)`
 Returns an array of (index, value) tuples.

@@ -1,0 +1,94 @@
+# Anonymous spells
+double = spell (x): return x * 2
+fs = [spell (x): return x + 1, spell (x, y = 5): return x * y]
+handler = spell (req, greeting = "hi"):
+    return greeting + " " + req
+print(double(21), fs[0](10), fs[1](10), fs[1](10, 2), handler("bob"), handler("amy", greeting = "yo"))
+
+# Conversions
+print(int(" 42\n"), int("+5"), int(-3.9), int(True), float(" 1.5 "), float("-inf"), float(False), float("1e400"))
+for bad in ["abc", "1.5", float("inf"), float("nan"), [1]]:
+    attempt:
+        int(bad)
+    ensnare as e:
+        print("int:", e.type, "|", e.message)
+
+# repr and sum
+print(repr("it's"), repr("a\tb\n"), repr(['x', 1]), repr(None))
+attempt:
+    sum(["a", "b"], "")
+ensnare (TypeError) as e:
+    print(e.message)
+
+# Sequence repetition
+print("ab" * 3, "ab" * -1, [1, 2] * 2, 0 * [1], (1, 2) * 2, 3 * (0,))
+attempt:
+    x = [0] * 1000000000000
+ensnare (OverflowError) as e:
+    print("repeat:", e.type)
+
+# Lazy range
+r = range(2, 20, 3)
+print(r, len(r), r[-1], 11 in r, 12 in r, list(r), bool(range(0)), type(r), range(3) == range(0, 3))
+for i in range(1000000000000):
+    if i == 2:
+        stop
+print("lazy range stopped at", i)
+big = range(9223372036854775800, 9223372036854775807)
+n = 0
+for v in big:
+    n += 1
+print(len(big), n)
+
+# Unpacking: any iterable, any target, honoring global
+x, y = "xy"
+p, (q, s) = 1, [2, 3]
+a, b = [(1, 2), (3, 4)]
+grim Pt:
+    init(x, y):
+        self.x, self.y = x, y
+pt = Pt(4, 5)
+d = {}
+d["k"], d["j"] = 1, 2
+total = 0
+spell set_total():
+    global total
+    total, other = 7, 8
+set_total()
+print(x, y, p, q, s, a, b, pt.x, pt.y, d, total)
+for bad in [[1, 2, 3], [1], 5]:
+    attempt:
+        m, n = bad
+    ensnare as e:
+        print("unpack:", e.type, "|", e.message)
+
+# Lock with timeout
+lock = Lock()
+print(lock.acquire(), lock.locked(), lock.acquire(False), lock.acquire(True, 0.01))
+lock.release()
+print(lock.locked(), lock.acquire(False))
+lock.release()
+attempt:
+    lock.acquire(False, 1)
+ensnare (ValueError) as e:
+    print(e.message)
+
+# Error classes
+attempt:
+    open("/nonexistent/dir/file.txt", "r")
+ensnare (OSError) as e:
+    print("os:", e.type)
+attempt:
+    import "no_such_module_xyz"
+ensnare (ImportError) as e:
+    print(e.type, "|", e.message)
+attempt:
+    check(1 == 2)
+ensnare (AssertionError) as e:
+    print(e.type, "|", e.message)
+print(len(range(10, 0, -3)), len(range(0, 10, 3)), len(range(5, 5)), len(range(0, -3)))
+attempt:
+    input()
+ensnare (EOFError) as e:
+    print(e.type, "|", e.message)
+print(range(0, 4, 2) == range(0, 6, 3), range(0) == range(5, 2), range(1, 2) == range(1, 5, 9), range(0, 3) != range(0, 4))

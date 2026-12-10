@@ -10,3 +10,20 @@ print(Integer(12).gcd(18), Integer(4).lcm(6))
 v = Error("Kind", "held as a value")
 print("error values can be stored:", v)
 print(type(now()), type(Time().now()), type(OS.cwd()), OS == os)
+count: int = 1
+count = 2
+for bad in ["three", None]:
+    attempt:
+        count = bad
+    ensnare (TypeError) as e:
+        print("hint:", e.message)
+attempt:
+    count, other = "x", 1
+ensnare (TypeError) as e:
+    print("unpack hint:", e.message)
+attempt:
+    for count in ["a"]:
+        ignore
+ensnare (TypeError) as e:
+    print("loop hint:", e.message)
+print(count)

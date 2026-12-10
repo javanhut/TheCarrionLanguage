@@ -123,9 +123,10 @@ func (b *Boolean) TokenLiteral() string {
 }
 func (b *Boolean) String() string { return b.TokenLiteral() }
 
+// FunctionLiteral is an anonymous spell: spell (x): return x * 2
 type FunctionLiteral struct {
 	Token      token.Token
-	Parameters []*Identifier
+	Parameters []Expression
 	Body       *BlockStatement
 }
 

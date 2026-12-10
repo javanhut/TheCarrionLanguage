@@ -1,0 +1,9 @@
+grim Checker:
+    spell verify(x):
+        check(x > 2, "x must exceed 2")
+
+c = Checker()
+c.verify(5)
+print("5 passes")
+c.verify(1)
+print("never printed")

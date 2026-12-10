@@ -54,9 +54,9 @@ func showUtilityFunctions() {
 	fmt.Println("input(prompt)       Read user input")
 	fmt.Println("  name = input(\"Name: \")")
 	fmt.Println("")
-	fmt.Println("range(start,stop,step) Generate number sequence")
-	fmt.Println("  range(5)          → [0,1,2,3,4]")
-	fmt.Println("  range(2,8,2)      → [2,4,6]")
+	fmt.Println("range(start,stop,step) Lazy number sequence")
+	fmt.Println("  list(range(5))    → [0, 1, 2, 3, 4]")
+	fmt.Println("  list(range(2,8,2)) → [2, 4, 6]")
 	fmt.Println("")
 }
 
@@ -432,4 +432,3 @@ func showAllStandardLibrary() {
 	showTimeModule()
 	showHTTPModule()
 }
-

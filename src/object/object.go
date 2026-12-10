@@ -133,6 +133,7 @@ func (rv *ReturnValue) Inspect() string  { return rv.Value.Inspect() }
 
 type Error struct {
 	Message string
+	Class   string // e.g. "ValueError"; empty means classify by message
 }
 
 func (e *Error) Type() ObjectType { return ERROR_OBJ }
@@ -855,12 +856,17 @@ func (gm *GoroutineManager) Reset() {
 // so that ["1", 1] and [1, 1] print differently. Everything else uses Inspect.
 func Repr(obj Object) string {
 	if s, ok := obj.(*String); ok {
+		quote := "'" // Python's choice: single quotes unless only they appear
 		if strings.Contains(s.Value, "'") && !strings.Contains(s.Value, `"`) {
-			return `"` + s.Value + `"`
+			quote = `"`
 		}
-		return "'" + strings.ReplaceAll(strings.ReplaceAll(s.Value, `\`, `\\`), "'", `\'`) + "'"
+		return quote + reprEscaper(quote).Replace(s.Value) + quote
 	}
 	return obj.Inspect()
+}
+
+func reprEscaper(quote string) *strings.Replacer {
+	return strings.NewReplacer(`\`, `\\`, "\n", `\n`, "\r", `\r`, "\t", `\t`, quote, `\`+quote)
 }
 
 const LOCK_OBJ = "Lock"
@@ -877,8 +883,33 @@ func NewLock() *Lock { return &Lock{slot: make(chan struct{}, 1)} }
 func (l *Lock) Type() ObjectType { return LOCK_OBJ }
 func (l *Lock) Inspect() string  { return "<Lock>" }
 
-// Acquire blocks until the lock is free, then takes it.
-func (l *Lock) Acquire() { l.slot <- struct{}{} }
+// Acquire takes the lock and reports whether it did. A negative timeout
+// waits as long as it takes; zero does not wait at all.
+func (l *Lock) Acquire(timeout time.Duration) bool {
+	if timeout < 0 {
+		l.slot <- struct{}{}
+		return true
+	}
+	select {
+	case l.slot <- struct{}{}:
+		return true
+	default:
+	}
+	if timeout == 0 {
+		return false
+	}
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case l.slot <- struct{}{}:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+// Locked reports whether the lock is currently held.
+func (l *Lock) Locked() bool { return len(l.slot) == 1 }
 
 // Release frees the lock. It reports false if the lock was not held.
 func (l *Lock) Release() bool {
@@ -888,4 +919,49 @@ func (l *Lock) Release() bool {
 	default:
 		return false
 	}
+}
+
+const RANGE_OBJ = "RANGE"
+
+// Range is the lazy integer sequence returned by range(): its length,
+// items and membership are computed, never stored.
+type Range struct {
+	Start, Stop, Step int64 // Step is never zero
+}
+
+func (r *Range) Type() ObjectType { return RANGE_OBJ }
+func (r *Range) Inspect() string {
+	if r.Step == 1 {
+		return fmt.Sprintf("range(%d, %d)", r.Start, r.Stop)
+	}
+	return fmt.Sprintf("range(%d, %d, %d)", r.Start, r.Stop, r.Step)
+}
+
+// Len is the number of items. The span is computed in uint64 so ranges
+// near the int64 limits do not overflow.
+func (r *Range) Len() int64 {
+	var span, step uint64
+	switch {
+	case r.Step > 0 && r.Start < r.Stop:
+		span, step = uint64(r.Stop)-uint64(r.Start), uint64(r.Step)
+	case r.Step < 0 && r.Start > r.Stop:
+		span, step = uint64(r.Start)-uint64(r.Stop), -uint64(r.Step)
+	default:
+		return 0
+	}
+	if n := (span-1)/step + 1; n <= math.MaxInt64 {
+		return int64(n)
+	}
+	return math.MaxInt64
+}
+
+// At is the i-th item, for 0 <= i < Len().
+func (r *Range) At(i int64) int64 { return r.Start + i*r.Step }
+
+// Contains reports whether v is one of the items, in constant time.
+func (r *Range) Contains(v int64) bool {
+	if r.Step > 0 && (v < r.Start || v >= r.Stop) || r.Step < 0 && (v > r.Start || v <= r.Stop) {
+		return false
+	}
+	return (v-r.Start)%r.Step == 0
 }

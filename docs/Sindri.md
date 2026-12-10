@@ -150,7 +150,7 @@ Running tests in tests/math_appraise.crl...
 Found 3 test function(s)
 
 Running appraise_addition... PASSED
-Running appraise_multiplication_fail... FAILED - Assertion Check Failed: Value 12 didn't match Value 15, Expected 12 to Equal 15 got 12 instead
+Running appraise_multiplication_fail... FAILED - AssertionError: Value 12 didn't match Value 15, Expected 12 to Equal 15 got 12 instead
 
 === Test Summary for tests/math_appraise.crl ===
 Passed: 2

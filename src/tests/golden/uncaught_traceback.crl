@@ -1,0 +1,12 @@
+spell divide(a, b):
+    return a // b
+
+spell average(values):
+    total = 0
+    for v in values:
+        if v >= 0:
+            total += divide(v, len(values) - 3)
+    return total
+
+print("starting")
+average([1, 2, 3])

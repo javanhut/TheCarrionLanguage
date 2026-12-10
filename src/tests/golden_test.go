@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	// The test runs a freshly built binary, which Go's test cache cannot see.
 	// Importing the interpreter ties the cached result to its source, so a
@@ -22,19 +24,12 @@ var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 // semantics (arithmetic, scoping, calls, errors...), so a behavior change
 // shows up as a diff rather than passing silently.
 //
+// Programs named uncaught_* must end with an uncaught error; their output
+// includes the error report.
+//
 // To accept an intentional change, regenerate the .out file and review the diff.
 func TestGoldenPrograms(t *testing.T) {
-	root, err := findProjectRoot()
-	if err != nil {
-		t.Fatalf("find project root: %v", err)
-	}
-
-	bin := filepath.Join(t.TempDir(), "carrion")
-	build := exec.Command("go", "build", "-o", bin, "./src")
-	build.Dir = root
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build interpreter: %v\n%s", err, out)
-	}
+	bin, root := buildInterpreter(t)
 
 	programs, err := filepath.Glob(filepath.Join(root, "src", "tests", "golden", "*.crl"))
 	if err != nil || len(programs) == 0 {
@@ -48,10 +43,29 @@ func TestGoldenPrograms(t *testing.T) {
 			if err != nil {
 				t.Fatalf("missing expected output: %v", err)
 			}
-			cmd := exec.Command(bin, program)
-			cmd.Dir = t.TempDir() // programs that write files write them here
-			out, err := cmd.CombinedOutput()
+			// Run by bare name from a scratch directory: error reports then
+			// show a stable path, and files the program writes land there.
+			dir := t.TempDir()
+			src, err := os.ReadFile(program)
 			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, filepath.Base(program)), src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, filepath.Base(program))
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if ctx.Err() != nil {
+				t.Fatalf("%s timed out after 30s\n%s", name, out)
+			}
+			// Only uncaught_* programs may end in an error, so a crash can never
+			// be recorded as expected output by accident.
+			if uncaught := strings.HasPrefix(name, "uncaught_"); uncaught && err == nil {
+				t.Fatalf("%s was expected to end with an uncaught error\n%s", name, out)
+			} else if !uncaught && err != nil {
 				t.Fatalf("%s exited with %v\n%s", name, err, out)
 			}
 			got := ansiEscape.ReplaceAllString(string(out), "")

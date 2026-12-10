@@ -162,6 +162,7 @@ func New(l *lexer.Lexer) *Parser {
 	p.registerPrefix(token.AT, func() ast.Expression { return nil })
 	p.registerPrefix(token.ARCANESPELL, func() ast.Expression { return nil })
 	p.registerPrefix(token.LPAREN, p.parseParenExpression)
+	p.registerPrefix(token.SPELL, p.parseFunctionLiteral)
 	p.registerPrefix(token.SELF, p.parseSelf)
 	p.registerPrefix(token.SUPER, p.parseSuperExpression)
 	p.registerPrefix(token.FSTRING, p.parseFStringLiteral)
@@ -1223,6 +1224,9 @@ func (p *Parser) parseStatement() ast.Statement {
 		p.addErrorWithToken(p.currToken.Literal, p.currToken)
 		return nil
 	}
+	if p.rejectPythonKeyword() {
+		return nil
+	}
 	switch p.currToken.Type {
 	case token.IF:
 		return p.parseIfStatement()
@@ -1516,7 +1520,45 @@ func (p *Parser) noPrefixParseFnError(t token.TokenType) {
 	p.errors = append(p.errors, msg)
 }
 
+// pythonKeywords maps Python keywords Carrion spells differently to the
+// Carrion form, for errors that teach instead of puzzle.
+var pythonKeywords = map[string]string{
+	"def": "spell name(args):", "class": "grim Name:", "try": "attempt:", "except": "ensnare (ErrorType) as e:",
+	"finally": "resolve:", "elif": "otherwise condition:", "pass": "ignore", "break": "stop", "continue": "skip",
+	"lambda": "spell (args): expression", "assert": "check(condition, message)", "with": "autoclose expression as name:",
+}
+
+// rejectPythonKeyword reports (and records an error) when the current token
+// is a Python keyword used as one. A name followed by =, ., (, [ or , is an
+// ordinary variable use and is left alone, so `pass = 1` still works.
+func (p *Parser) rejectPythonKeyword() bool {
+	carrion, ok := pythonKeywords[p.currToken.Literal]
+	if !ok || p.currToken.Type != token.IDENT {
+		return false
+	}
+	switch p.peekToken.Type {
+	case token.ASSIGN, token.INCREMENT, token.DECREMENT, token.MULTASSGN, token.DIVASSGN, token.INTDIVASSGN,
+		token.MODASSGN, token.POWASSGN, token.PLUS_INCREMENT, token.MINUS_DECREMENT,
+		token.COMMA, token.RPAREN, token.RBRACK, token.RBRACE:
+		return false
+	}
+	if p.infixParseFns[p.peekToken.Type] != nil { // pass.x, pass(1), pass + 1
+		return false
+	}
+	p.addErrorWithToken(fmt.Sprintf("'%s' is Python; Carrion writes: %s", p.currToken.Literal, carrion), p.currToken)
+	for !p.peekTokenIs(token.NEWLINE) && !p.peekTokenIs(token.EOF) { // the rest of the line would only add noise
+		p.nextToken()
+	}
+	return true
+}
+
 func (p *Parser) parseIdentifier() ast.Expression {
+	if p.currToken.Literal == "lambda" {
+		tok := p.currToken
+		if p.rejectPythonKeyword() { // error recorded; a placeholder avoids a second, misleading one
+			return &ast.Identifier{Token: tok, Value: tok.Literal}
+		}
+	}
 	return &ast.Identifier{
 		Token: p.currToken,
 		Value: p.currToken.Literal,
@@ -1988,6 +2030,23 @@ func (p *Parser) parseFunctionDefinition() ast.Statement {
 		p.controlStack = p.controlStack[:len(p.controlStack)-1]
 	}
 	return stmt
+}
+
+// parseFunctionLiteral parses an anonymous spell in expression position:
+// spell (params): body. Inside brackets the body is one statement, like a
+// lambda; as the right side of an assignment it may be an indented block.
+func (p *Parser) parseFunctionLiteral() ast.Expression {
+	lit := &ast.FunctionLiteral{Token: p.currToken}
+	if !p.expectPeek(token.LPAREN) {
+		return nil
+	}
+	lit.Parameters = p.parseFunctionParameters()
+	p.parsingParameters = false
+	if !p.expectPeek(token.COLON) {
+		return nil
+	}
+	lit.Body = p.parseBody()
+	return lit
 }
 
 func (p *Parser) parseFunctionParameters() []ast.Expression {

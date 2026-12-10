@@ -77,7 +77,7 @@ func startInteractiveMode() {
 		}
 	}()
 
-	fmt.Println(MIMIR_LOGO)
+	fmt.Print(MIMIR_LOGO)
 	fmt.Println("")
 	showHelpMenu()
 
@@ -803,5 +803,3 @@ func showSocketsModule() {
 	fmt.Println("   socket_close(client)")
 	fmt.Println("")
 }
-
-

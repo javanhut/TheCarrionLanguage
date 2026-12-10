@@ -272,7 +272,7 @@ grim FileReader:
         for line in lines:
             # Skip empty lines
             if line == "":
-                continue
+                skip
             # Split by delimiter
             row = line.split(self.delimiter)
             # Trim whitespace from each cell

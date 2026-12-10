@@ -212,3 +212,59 @@ grim AssertionError(BaseError):
     init(message="Assertion failed", details={}):
         super.init(message, details)
         self.error_type = "AssertionError"
+
+"""
+Raised when an operating system call fails (files, directories, processes).
+"""
+grim OSError(BaseError):
+    init(message="Operating system error", details={}):
+        super.init(message, details)
+        self.error_type = "OSError"
+
+"""
+Raised when a file or directory does not exist.
+"""
+grim FileNotFoundError(OSError):
+    init(message="File not found", details={}):
+        super.init(message, details)
+        self.error_type = "FileNotFoundError"
+
+"""
+Raised when the process lacks permission for a file operation.
+"""
+grim PermissionError(OSError):
+    init(message="Permission denied", details={}):
+        super.init(message, details)
+        self.error_type = "PermissionError"
+
+"""
+Raised when creating a file or directory that already exists.
+"""
+grim FileExistsError(OSError):
+    init(message="File exists", details={}):
+        super.init(message, details)
+        self.error_type = "FileExistsError"
+
+"""
+Raised when an import cannot load a module or find a name in it.
+"""
+grim ImportError(BaseError):
+    init(message="Import failed", details={}):
+        super.init(message, details)
+        self.error_type = "ImportError"
+
+"""
+Raised when the module being imported does not exist.
+"""
+grim ModuleNotFoundError(ImportError):
+    init(message="Module not found", details={}):
+        super.init(message, details)
+        self.error_type = "ModuleNotFoundError"
+
+"""
+Raised when input() reaches the end of input with nothing left to read.
+"""
+grim EOFError(BaseError):
+    init(message="EOF when reading a line", details={}):
+        super.init(message, details)
+        self.error_type = "EOFError"

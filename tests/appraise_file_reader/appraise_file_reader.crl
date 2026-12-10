@@ -75,6 +75,12 @@ spell appraise_read_csv():
     check(rows[1][0] == "Alice")
     check(rows[1][1] == "30")
 
+spell appraise_read_csv_skips_blank_lines():
+    reader = FileReader(FIXTURE_PATH + "test_blank_lines.csv")
+    rows = reader.read_csv()
+    check(len(rows) == 3)  # header + 2 data rows; the blank lines are skipped
+    check(rows[2][0] == "Bob")
+
 spell appraise_read_csv_with_headers():
     reader = FileReader(FIXTURE_PATH + "test_data.csv")
     records = reader.read_csv_with_headers()

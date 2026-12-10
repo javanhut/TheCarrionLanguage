@@ -97,7 +97,7 @@ grim TCPServer(Server):
             attempt:
                 socket_close(client)
             ensnare:
-                pass
+                ignore
         self.clients = []
         
         return super.shutdown()
@@ -149,9 +149,9 @@ grim TCPServer(Server):
             while self.is_running:
                 # Accept and handle clients in a loop
                 # User code should break this loop when done
-                pass
+                ignore
         ensnare:
-            pass
+            ignore
         
         return self
 
@@ -235,9 +235,9 @@ grim UDPServer(Server):
             while self.is_running:
                 # Receive and handle datagrams in a loop
                 # User code should break this loop when done
-                pass
+                ignore
         ensnare:
-            pass
+            ignore
         
         return self
 
@@ -262,7 +262,7 @@ grim UnixServer(Server):
             attempt:
                 socket_close(client)
             ensnare:
-                pass
+                ignore
         self.clients = []
         
         # Clean up socket file
@@ -270,7 +270,7 @@ grim UnixServer(Server):
             if File.exists(self.socket_path):
                 osRemove(self.socket_path)
         ensnare:
-            pass
+            ignore
         
         return super.shutdown()
     
@@ -312,7 +312,7 @@ grim UnixServer(Server):
                 socket_send(client, data)
                 sent_count = sent_count + 1
             ensnare:
-                pass
+                ignore
         return sent_count
     
     spell client_count():
@@ -334,9 +334,9 @@ grim UnixServer(Server):
             while self.is_running:
                 # Accept and handle clients in a loop
                 # User code should break this loop when done
-                pass
+                ignore
         ensnare:
-            pass
+            ignore
         
         return self
 

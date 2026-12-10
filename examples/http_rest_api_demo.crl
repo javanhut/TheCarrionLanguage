@@ -29,7 +29,7 @@ spell list_tasks(request):
         # Apply filter if specified
         if filter_status != None:
             if task["status"] != filter_status:
-                continue
+                skip
         
         if not first:
             result = result + ","

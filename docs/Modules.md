@@ -1099,7 +1099,7 @@ grim MathCalculator:
             Calculation result
         """
         # Implementation here
-        pass
+        ignore
 ```
 
 ## Sockets Module
@@ -1277,7 +1277,7 @@ spell start_echo_server():
             while True:
                 data = socket_receive(client, 1024)
                 if len(data) == 0:
-                    break
+                    stop
                 
                 print(f"Echoing: {data}")
                 socket_send(client, f"Echo: {data}")
@@ -1326,7 +1326,7 @@ spell handle_client(client_id):
         attempt:
             message = socket_receive(client_id, 1024)
             if len(message) == 0:
-                break
+                stop
             
             # Broadcast to all clients
             broadcast_message = f"Client says: {message}"
@@ -1335,7 +1335,7 @@ spell handle_client(client_id):
                     socket_send(other_client, broadcast_message)
                     
         ensnare:
-            break
+            stop
     
     # Remove client
     clients.remove(client_id)
